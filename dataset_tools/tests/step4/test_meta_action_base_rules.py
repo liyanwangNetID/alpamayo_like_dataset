@@ -137,20 +137,105 @@ class LongitudinalRuleTests(unittest.TestCase):
         self.assertEqual(classify_longitudinal(accelerate)["action"], "accelerate")
         self.assertEqual(classify_longitudinal(decelerate)["action"], "decelerate")
 
-    def test_conflict_is_unknown(self):
+    def test_conflict_falls_back_to_maintain_speed(self):
         value = longitudinal_base(
             speed_delta_mps=2.0,
             second_half_minus_first_half_mean_speed_mps=-1.0,
         )
         result = classify_longitudinal(value)
-        self.assertEqual(result["action"], "unknown")
-        self.assertEqual(result["quality_status"], "unknown")
+        self.assertEqual(result["action"], "maintain_speed")
+        self.assertEqual(result["quality_status"], "usable")
+        self.assertEqual(
+            result["decision_stage"],
+            "maintain_speed_mixed_trend_fallback",
+        )
+        self.assertIn(
+            "mixed_speed_trend_without_consistent_action",
+            result["reasons"],
+        )
 
     def test_small_changes_maintain_speed(self):
         self.assertEqual(
             classify_longitudinal(longitudinal_base())["action"],
             "maintain_speed",
         )
+
+
+class RelaxedStopRuleTests(unittest.TestCase):
+    def longitudinal(self, **overrides):
+        value = {
+            "initial_speed_mps": 1.0,
+            "final_speed_mps": 1.0,
+            "maximum_speed_mps": 1.0,
+            "second_half_mean_speed_mps": 1.0,
+            "speed_delta_mps": 0.0,
+            "second_half_minus_first_half_mean_speed_mps": 0.0,
+            "longest_duration_below_0_3_mps_sec": 0.0,
+            "longest_duration_below_0_5_mps_sec": 0.0,
+            "speed_source_used": "pose_time_derived",
+            "reported_speed_reliable": False,
+        }
+        value.update(overrides)
+        return value
+
+    def test_sustained_near_stop_has_priority(self):
+        value = self.longitudinal(
+            final_speed_mps=0.45,
+            second_half_mean_speed_mps=0.40,
+            longest_duration_below_0_5_mps_sec=1.6,
+            speed_delta_mps=-0.55,
+            second_half_minus_first_half_mean_speed_mps=-0.4,
+        )
+        result = classify_longitudinal(value)
+        self.assertEqual(result["action"], "stop")
+        self.assertEqual(result["decision_stage"], "near_stop_priority")
+
+    def test_whole_window_low_speed_suppresses_false_acceleration(self):
+        value = self.longitudinal(
+            initial_speed_mps=0.1,
+            final_speed_mps=0.45,
+            maximum_speed_mps=0.75,
+            second_half_mean_speed_mps=0.45,
+            speed_delta_mps=1.1,
+            second_half_minus_first_half_mean_speed_mps=0.6,
+        )
+        result = classify_longitudinal(value)
+        self.assertEqual(result["action"], "stop")
+        self.assertEqual(result["decision_stage"], "low_speed_stop_priority")
+
+    def test_short_near_stop_does_not_force_stop(self):
+        value = self.longitudinal(
+            initial_speed_mps=1.2,
+            final_speed_mps=0.45,
+            maximum_speed_mps=1.2,
+            second_half_mean_speed_mps=0.40,
+            longest_duration_below_0_5_mps_sec=0.4,
+            speed_delta_mps=-0.75,
+            second_half_minus_first_half_mean_speed_mps=-0.3,
+        )
+        result = classify_longitudinal(value)
+        self.assertEqual(result["action"], "maintain_speed")
+
+
+class MixedLongitudinalFallbackTests(unittest.TestCase):
+    def test_mixed_speed_trend_falls_back_to_maintain_speed(self):
+        value = {
+            "initial_speed_mps": 2.0,
+            "final_speed_mps": 3.2,
+            "maximum_speed_mps": 3.5,
+            "second_half_mean_speed_mps": 2.2,
+            "speed_delta_mps": 1.2,
+            "second_half_minus_first_half_mean_speed_mps": -0.6,
+            "longest_duration_below_0_3_mps_sec": 0.0,
+            "longest_duration_below_0_5_mps_sec": 0.0,
+            "speed_source_used": "pose_time_derived",
+            "reported_speed_reliable": False,
+        }
+        result = classify_longitudinal(value)
+        self.assertEqual(result["action"], "maintain_speed")
+        self.assertEqual(result["quality_status"], "usable")
+        self.assertEqual(result["decision_stage"],
+                         "maintain_speed_mixed_trend_fallback")
 
 
 if __name__ == "__main__":

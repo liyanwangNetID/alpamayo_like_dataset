@@ -20,16 +20,18 @@ from project_paths import (
     REPORT_ROOT,
 )
 
-SELECTOR_VERSION = "0.1.0"
+SELECTOR_VERSION = "0.1.2"
 
 
-RULE_VERSION = "keyframe_selection_rules_v0.1"
+RULE_VERSION = "keyframe_selection_rules_v0.1.2"
 
 
 OUTPUT_FORMAT_VERSION = "0.1-draft"
 
 
 DETERMINISTIC_SEED = "alpasim-keyframe-selection-v0.1"
+
+MAXIMUM_SELECTED_ANCHOR_GAP_NS = 3_000_000_000
 
 
 REFERENCE_ANCHOR_COUNT = 10_231
@@ -155,6 +157,104 @@ def select_with_clip_preference(
         if len(chosen) == quota:
             return chosen
     return chosen
+
+
+def is_eligible_meta_action(record: Mapping[str, Any]) -> bool:
+    """Return True only for fully usable, non-unknown Step 4 supervision."""
+    lateral = record.get("lateral", {})
+    longitudinal = record.get("longitudinal", {})
+    return (
+        record.get("overall_quality_status") == "usable"
+        and isinstance(lateral, Mapping)
+        and isinstance(longitudinal, Mapping)
+        and lateral.get("quality_status") == "usable"
+        and longitudinal.get("quality_status") == "usable"
+        and lateral.get("action") != "unknown"
+        and longitudinal.get("action") != "unknown"
+    )
+
+
+def minimum_clip_coverage_records(
+    candidates: Mapping[str, Mapping[str, Any]],
+    eligible_ids: set[str],
+    selected_ids: set[str],
+) -> list[Mapping[str, Any]]:
+    """Choose one deterministic eligible Anchor for each uncovered Clip."""
+    selected_clips = {
+        str(candidates[anchor_id]["clip_id"])
+        for anchor_id in selected_ids
+    }
+    by_clip: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for anchor_id in eligible_ids:
+        by_clip[str(candidates[anchor_id]["clip_id"])].append(
+            candidates[anchor_id]
+        )
+
+    chosen: list[Mapping[str, Any]] = []
+    for clip in sorted(by_clip):
+        if clip in selected_clips:
+            continue
+        record = min(
+            by_clip[clip],
+            key=lambda item: deterministic_rank(
+                str(item["anchor_id"]),
+                f"minimum_clip_coverage:{clip}",
+            ),
+        )
+        chosen.append(record)
+    return chosen
+
+
+def mandatory_temporal_coverage_records(
+    candidates: Mapping[str, Mapping[str, Any]],
+    eligible_ids: set[str],
+    selected_ids: set[str],
+    *,
+    maximum_gap_ns: int = MAXIMUM_SELECTED_ANCHOR_GAP_NS,
+) -> list[tuple[Mapping[str, Any], str]]:
+    """Add first eligible Anchor and bound gaps between selected Anchors.
+
+    Selection is chronological within each Clip. Existing event/quota choices
+    are retained. The first eligible Anchor is always selected. Thereafter, an
+    eligible Anchor is selected when at least maximum_gap_ns has elapsed since
+    the most recent selected Anchor encountered in time order.
+    """
+    if maximum_gap_ns <= 0:
+        raise ValueError("maximum_gap_ns must be positive")
+    by_clip: dict[str, list[Mapping[str, Any]]] = defaultdict(list)
+    for anchor_id in eligible_ids:
+        by_clip[str(candidates[anchor_id]["clip_id"])].append(candidates[anchor_id])
+
+    additions: list[tuple[Mapping[str, Any], str]] = []
+    working_selected = set(selected_ids)
+    for clip in sorted(by_clip):
+        rows = sorted(
+            by_clip[clip],
+            key=lambda row: (int(row["anchor_ns"]), str(row["anchor_id"])),
+        )
+        first = rows[0]
+        first_id = str(first["anchor_id"])
+        if first_id not in working_selected:
+            additions.append((first, "first_eligible_anchor_per_clip"))
+            working_selected.add(first_id)
+
+        last_selected_ns: int | None = None
+        for row in rows:
+            anchor_id = str(row["anchor_id"])
+            anchor_ns = int(row["anchor_ns"])
+            if anchor_id in working_selected:
+                last_selected_ns = anchor_ns
+                continue
+            if last_selected_ns is None:
+                additions.append((row, "first_eligible_anchor_per_clip"))
+                working_selected.add(anchor_id)
+                last_selected_ns = anchor_ns
+                continue
+            if anchor_ns - last_selected_ns >= maximum_gap_ns:
+                additions.append((row, "maximum_selected_anchor_gap_3s"))
+                working_selected.add(anchor_id)
+                last_selected_ns = anchor_ns
+    return additions
 
 
 ROOT = DATASET_RAW_ROOT
@@ -335,12 +435,28 @@ def main() -> int:
     if not set(events) <= candidate_ids:
         raise ValueError("Event records contain unknown Anchors")
 
+    # Step 4 unknown supervision is treated as nonexistent by Step 5. Filter
+    # before event retention, quotas, baselines, and minimum Clip coverage.
+    eligible_ids = {
+        anchor_id
+        for anchor_id in candidate_ids
+        if is_eligible_meta_action(meta[anchor_id])
+    }
+    filtered_unknown_ids = candidate_ids - eligible_ids
+    events = {
+        anchor_id: record
+        for anchor_id, record in events.items()
+        if anchor_id in eligible_ids
+    }
+
     meta_action_contract = validate_meta_action_contract(
         args.meta_action_contract,
         args.meta_input,
         len(candidate_ids),
     )
-    quotas = selection_quotas(len(candidate_ids))
+    if not eligible_ids:
+        raise ValueError("no eligible non-unknown Step 4 Anchors")
+    quotas = selection_quotas(len(eligible_ids))
     stable_lateral_quotas = quotas[
         "stable_lateral_quotas"
     ]
@@ -368,7 +484,7 @@ def main() -> int:
     for anchor_id in events:
         add(anchor_id, "event_candidate", "contains_detected_keyframe_event")
 
-    baseline_ids = candidate_ids - set(events)
+    baseline_ids = eligible_ids - set(events)
 
     # B. Stable rare lateral states from the non-event, usable pool.
     for action, quota in stable_lateral_quotas.items():
@@ -432,7 +548,25 @@ def main() -> int:
             "stable_keep_direction_and_maintain_speed",
         )
 
+    # E. Temporal coverage over all eligible Anchors. Always retain the first
+    # eligible Anchor in each Clip, then add a Keyframe whenever 3 seconds have
+    # elapsed since the previous selected Anchor.
+    for record, reason in mandatory_temporal_coverage_records(
+        candidates,
+        eligible_ids,
+        set(selected),
+    ):
+        source = (
+            "first_eligible_anchor"
+            if reason == "first_eligible_anchor_per_clip"
+            else "temporal_gap_coverage"
+        )
+        add(str(record["anchor_id"]), source, reason)
+
     output_records = []
+    eligible_anchor_count = len(eligible_ids)
+    filtered_unknown_anchor_count = len(filtered_unknown_ids)
+    eligible_clip_count = len({str(candidates[value]["clip_id"]) for value in eligible_ids})
     source_counts: Counter[str] = Counter()
     lateral_counts: Counter[str] = Counter()
     longitudinal_counts: Counter[str] = Counter()

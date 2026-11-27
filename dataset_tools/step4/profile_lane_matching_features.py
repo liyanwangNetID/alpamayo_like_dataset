@@ -487,15 +487,10 @@ def main() -> int:
                 )
                 processed_anchors += 1
 
-        if (
-            clip_index == 1
-            or clip_index % 25 == 0
-            or clip_index == total_clips
-        ):
+        if True:  # per-Clip progress v01
             print(
                 f"Processed clips {clip_index}/{total_clips}; "
-                f"anchors {processed_anchors}/{total_anchors}: {clip_id}"
-            )
+                f"anchors {processed_anchors}/{total_anchors}: {clip_id}", flush=True)
 
     elapsed_sec = time.monotonic() - started
     summary = build_summary(

@@ -612,6 +612,35 @@ class DrivingClipReader:
             name=f"{self.clip_id}:complete_gt",
         )
 
+    def get_ego_trajectory_range(
+        self,
+        start_ns: int,
+        end_ns: int,
+    ) -> FutureTrajectory | None:
+        """Return all available complete-GT points in the closed time range.
+
+        Unlike get_future_ego_trajectory(), this API permits partial windows at
+        Clip boundaries. It is intended for offline label generation and never
+        changes model inputs.
+        """
+        if end_ns < start_ns:
+            raise ValueError("end_ns must be at least start_ns")
+        self._ensure_complete_gt()
+        assert self._complete_gt_index is not None
+        assert self._complete_gt_points is not None
+        first = self._complete_gt_index.at_or_after(start_ns)
+        last = self._complete_gt_index.at_or_before(end_ns)
+        if first is None or last is None or first.index > last.index:
+            return None
+        selected = self._complete_gt_points[first.index:last.index + 1]
+        if not selected:
+            return None
+        return FutureTrajectory(
+            anchor_ns=start_ns,
+            end_ns=last.timestamp_ns,
+            points=tuple(selected),
+        )
+
     def get_future_ego_trajectory(
         self,
         anchor_ns: int,

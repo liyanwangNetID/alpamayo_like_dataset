@@ -12,10 +12,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 def step6_commands(*, force: bool) -> tuple[tuple[str, ...], ...]:
     modules = (
-        "step6.profile_navigation_branch_context_v01",
-        "step6.profile_road_level_navigation_features_v01",
-        "step6.profile_navigation_route_features_v01",
-        "step6.generate_navigation_v01",
+        "step6.generate_expert_future_navigation_v01",
     )
     commands = []
     for module in modules:
@@ -47,7 +44,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Pass --force to all four Step 6 stages.",
+        help="Pass --force to the expert-future Step 6 generator.",
     )
     return parser.parse_args()
 

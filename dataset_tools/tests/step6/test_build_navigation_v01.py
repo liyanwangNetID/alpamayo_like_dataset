@@ -20,10 +20,7 @@ class Step6UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(
             [command[2] for command in commands],
             [
-                "step6.profile_navigation_branch_context_v01",
-                "step6.profile_road_level_navigation_features_v01",
-                "step6.profile_navigation_route_features_v01",
-                "step6.generate_navigation_v01",
+                "step6.generate_expert_future_navigation_v01",
             ],
         )
 

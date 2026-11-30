@@ -204,7 +204,7 @@ def summarize(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
 
 def output_paths(paths: Step8Paths) -> dict[str, Path]:
     return {
-        "output": paths.data_root / "annotations" / "v0.1-draft" / OUTPUT_NAME,
+        "output": paths.data_root / "annotations" / OUTPUT_NAME,
         "schema": paths.data_root / "schemas" / SCHEMA_NAME,
         "summary": paths.data_root / "reports" / SUMMARY_NAME,
         "contract": paths.data_root / "manifests" / CONTRACT_NAME,

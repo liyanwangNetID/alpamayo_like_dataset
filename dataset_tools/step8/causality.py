@@ -247,13 +247,13 @@ def build_structured_causality(joined: JoinedAnchor) -> dict[str, Any]:
             "decision_longitudinal",
             "longitudinal_decision",
             {"action": longitudinal, "quality_status": _quality(longitudinal_data.get("quality_status"))},
-            "meta_actions_v0.2.jsonl",
+            "meta_actions.jsonl",
         ),
         _node(
             "decision_lateral",
             "lateral_decision",
             {"action": lateral, "quality_status": _quality(lateral_data.get("quality_status"))},
-            "meta_actions_v0.2.jsonl",
+            "meta_actions.jsonl",
         ),
     ]
     links: list[dict[str, Any]] = []

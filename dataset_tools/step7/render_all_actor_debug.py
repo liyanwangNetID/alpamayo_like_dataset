@@ -75,7 +75,7 @@ def main():
     args = parser.parse_args()
 
     dataset_root = Path(os.environ["DATASET_RAW_ROOT"])
-    scene_facts = args.scene_facts or dataset_root / "annotations/v0.1-draft/scene_facts.jsonl"
+    scene_facts = args.scene_facts or dataset_root / "annotations/scene_facts.jsonl"
     row = load_scene_fact(scene_facts, args.anchor_id)
     clip_root = dataset_root / str(row["clip_id"])
     anchor_ns = int(row["anchor_ns"])

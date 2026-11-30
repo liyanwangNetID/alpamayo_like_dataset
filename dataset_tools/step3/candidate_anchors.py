@@ -12,6 +12,7 @@ The tool is read-only with respect to raw test_clip_NNN directories.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -398,20 +399,19 @@ class AnchorSelector:
 SCRIPT_VERSION = "0.1.0"
 ANCHOR_FORMAT_VERSION = "0.1-draft"
 DEFAULT_DATASET_ROOT = DATASET_RAW_ROOT
-DEFAULT_MANIFEST = MANIFEST_ROOT / "clips_v0.1.jsonl"
+DEFAULT_MANIFEST = MANIFEST_ROOT / "clips.jsonl"
 DEFAULT_ANCHOR_OUTPUT = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_PER_CLIP_OUTPUT = (
-    REPORT_ROOT / "candidate_anchor_per_clip_v0.1.jsonl"
+    REPORT_ROOT / "candidate_anchor_per_clip.jsonl"
 )
 DEFAULT_SUMMARY_OUTPUT = (
-    REPORT_ROOT / "candidate_anchor_summary_v0.1.json"
+    REPORT_ROOT / "candidate_anchor_summary.json"
 )
 DEFAULT_CONTRACT_OUTPUT = (
-    MANIFEST_ROOT / "candidate_anchor_contract_v0.1.json"
+    MANIFEST_ROOT / "candidate_anchor_contract.json"
 )
-CONTRACT_VERSION = "0.1"
 
 
 def utc_now_iso() -> str:
@@ -686,34 +686,12 @@ def aggregate_summary(
 
 
 
-def candidate_anchor_contract(
-    *,
-    anchor_text: str,
-    summary: dict[str, Any],
-) -> dict[str, Any]:
-    anchor_digest = hashlib.sha256(
-        anchor_text.encode("utf-8")
-    ).hexdigest()
-
-    clips = summary["clips"]
-    anchors = summary["anchors"]
-
+def candidate_anchor_contract(*, anchor_text: str, summary: dict[str, Any]) -> dict[str, Any]:
+    summary_input = current_json_dumps(summary, ensure_ascii=False, sort_keys=True).encode("utf-8")
     return {
-        "contract_version": CONTRACT_VERSION,
-        "producer_step": 3,
-        "anchor_format_version": ANCHOR_FORMAT_VERSION,
-        "anchor_selector_version": SCRIPT_VERSION,
-        "candidate_anchor_count": int(
-            anchors["selected_total"]
-        ),
-        "candidate_anchor_sha256": anchor_digest,
-        "processed_clip_count": int(clips["processed"]),
-        "clips_with_selected_anchors": int(
-            clips["with_selected_anchors"]
-        ),
-        "clips_without_selected_anchors": int(
-            clips["without_selected_anchors"]
-        ),
+        "record_count": int(summary["anchors"]["selected_total"]),
+        "input_sha256": hashlib.sha256(summary_input).hexdigest(),
+        "output_sha256": hashlib.sha256(anchor_text.encode("utf-8")).hexdigest(),
     }
 
 
@@ -838,22 +816,22 @@ def main() -> int:
     )
 
     anchor_text = "".join(
-        json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+        current_json_dumps(record, separators=(",", ":"), ensure_ascii=False)
         + "\n"
         for record in anchor_records
     )
     per_clip_text = "".join(
-        json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+        current_json_dumps(record, separators=(",", ":"), ensure_ascii=False)
         + "\n"
         for record in clip_records
     )
-    summary_text = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    summary_text = current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n"
     contract = candidate_anchor_contract(
         anchor_text=anchor_text,
         summary=summary,
     )
     contract_text = (
-        json.dumps(contract, indent=2, ensure_ascii=False)
+        current_json_dumps(contract, indent=2, ensure_ascii=False)
         + "\n"
     )
 
@@ -862,7 +840,7 @@ def main() -> int:
     atomic_write_text(args.summary_output, summary_text, args.force)
     atomic_write_text(args.contract_output, contract_text, args.force)
 
-    anchor_digest = contract["candidate_anchor_sha256"]
+    anchor_digest = contract["output_sha256"]
     print("Anchor output:", args.anchor_output)
     print("Per-clip report:", args.per_clip_output)
     print("Summary report:", args.summary_output)

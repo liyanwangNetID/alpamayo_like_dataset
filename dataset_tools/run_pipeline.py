@@ -37,7 +37,7 @@ STAGES: tuple[PipelineStage, ...] = (
     PipelineStage(
         1, "clip_manifest", "Build the Clip Manifest and aggregate summary.",
         (sys.executable, "-u", "-m", "step1.clip_manifest"),
-        ("manifests/clips_v0.1.jsonl", "reports/clip_manifest_summary_v0.1.json"), True,
+        ("manifests/clips.jsonl", "reports/clip_manifest_summary.json"), True,
     ),
     PipelineStage(
         1, "clip_schema", "Generate the frozen Clip Manifest schema document.",
@@ -48,37 +48,37 @@ STAGES: tuple[PipelineStage, ...] = (
     PipelineStage(
         3, "candidate_anchors", "Build Candidate Anchors and their contract.",
         (sys.executable, "-u", "-m", "step3.candidate_anchors"),
-        ("annotations/v0.1-draft/candidate_anchors.jsonl", "manifests/candidate_anchor_contract_v0.1.json"), True,
+        ("annotations/candidate_anchors.jsonl", "manifests/candidate_anchor_contract.json"), True,
     ),
     PipelineStage(
         4, "meta_actions", "Regenerate Step 4 features and build frozen Meta-actions.",
-        (sys.executable, "-u", "-m", "step4.build_meta_actions_v02"),
-        ("annotations/v0.1-draft/meta_actions_v0.2.jsonl", "manifests/meta_action_contract_v0.2.json"), True,
+        (sys.executable, "-u", "-m", "step4.build_meta_actions"),
+        ("annotations/meta_actions.jsonl", "manifests/meta_action_contract.json"), True,
     ),
     PipelineStage(
         5, "keyframes", "Detect events, deduplicate them, and select Keyframes.",
-        (sys.executable, "-u", "-m", "step5.build_keyframes_v01"),
-        ("annotations/v0.1-draft/keyframes.jsonl", "manifests/keyframe_contract_v0.1.json"), True,
+        (sys.executable, "-u", "-m", "step5.build_keyframes"),
+        ("annotations/keyframes.jsonl", "manifests/keyframe_contract.json"), True,
     ),
     PipelineStage(
         6, "navigation", "Build all frozen Navigation stages.",
-        (sys.executable, "-u", "-m", "step6.build_navigation_v01"),
-        ("annotations/v0.1-draft/navigation.jsonl",), True,
+        (sys.executable, "-u", "-m", "step6.build_navigation"),
+        ("annotations/navigation.jsonl",), True,
     ),
     PipelineStage(
         7, "scene_facts", "Build all eight Step 7 Scene-Fact stages.",
         (sys.executable, "-u", "-m", "step7.build_step7"),
-        ("annotations/v0.1-draft/scene_facts.jsonl",), False,
+        ("annotations/scene_facts.jsonl",), False,
     ),
     PipelineStage(
         8, "structured_coc", "Build Structured CoC and its contract.",
         (sys.executable, "-u", "-m", "step8.build_step8"),
-        ("annotations/v0.1-draft/structured_causality.jsonl", "manifests/structured_causality_contract_v0.1.json"), True,
+        ("annotations/structured_causality.jsonl", "manifests/structured_causality_contract_v0.1.json"), True,
     ),
     PipelineStage(
         9, "reasoning", "Generate local LLM reasoning with checkpoint support.",
         (sys.executable, "-u", "-m", "step9.run"),
-        ("annotations/v0.1-draft/reasoning.jsonl", "manifests/reasoning_contract_v0.1.json"), True,
+        ("annotations/reasoning.jsonl", "manifests/reasoning_contract_v0.1.json"), True,
         ("--force", "--reset-checkpoint"),
     ),
     PipelineStage(

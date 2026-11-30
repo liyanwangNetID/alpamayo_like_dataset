@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Refine lane-matching features with adjacent-transition persistence and gates.
 
-This Step 4 tool reads lane_matching_features_v0.1.jsonl and adds:
+This Step 4 tool reads lane_matching_features_raw.jsonl and adds:
 - one evidence record for every left/right adjacent transition;
 - exact target-segment and successor-corridor durations from future GT stamps;
 - return-to-source and competing-direction diagnostics;
@@ -12,6 +12,7 @@ future trajectory timestamps needed for duration calculations.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -39,13 +40,13 @@ SCRIPT_VERSION = "0.2.0"
 FEATURE_FORMAT_VERSION = "0.2-draft"
 DEFAULT_ROOT = DATASET_RAW_ROOT
 DEFAULT_INPUT = (
-    INTERMEDIATE_ROOT / "lane_matching_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_matching_features_raw.jsonl"
 )
 DEFAULT_OUTPUT = (
-    INTERMEDIATE_ROOT / "lane_matching_features_v0.2.jsonl"
+    INTERMEDIATE_ROOT / "lane_matching_features.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "lane_matching_refinement_summary_v0.2.json"
+    REPORT_ROOT / "lane_matching_refinement_summary.json"
 )
 
 
@@ -293,7 +294,7 @@ def main() -> int:
             print(f"Processed {clip_index}/{len(by_clip)} clips: {clip_id}")
 
     feature_text = "".join(
-        json.dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n"
+        current_json_dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n"
         for record in refined
     )
     summary = {
@@ -310,7 +311,7 @@ def main() -> int:
     atomic_write(args.feature_output, feature_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n",
         args.force,
     )
     print("Feature output:", args.feature_output)

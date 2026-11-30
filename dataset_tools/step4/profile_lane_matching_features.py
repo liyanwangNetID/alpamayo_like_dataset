@@ -12,6 +12,7 @@ Raw test_clip_NNN directories are read-only and are never modified.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -54,10 +55,10 @@ DEFAULT_ANCHOR_INPUT = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_FEATURE_OUTPUT = (
-    INTERMEDIATE_ROOT / "lane_matching_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_matching_features_raw.jsonl"
 )
 DEFAULT_SUMMARY_OUTPUT = (
-    REPORT_ROOT / "lane_matching_summary_v0.1.json"
+    REPORT_ROOT / "lane_matching_summary.json"
 )
 
 
@@ -504,11 +505,11 @@ def main() -> int:
     )
 
     feature_text = "".join(
-        json.dumps(feature, separators=(",", ":"), ensure_ascii=False)
+        current_json_dumps(feature, separators=(",", ":"), ensure_ascii=False)
         + "\n"
         for feature in features
     )
-    summary_text = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    summary_text = current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n"
 
     atomic_write_text(args.feature_output, feature_text, args.force)
     atomic_write_text(args.summary_output, summary_text, args.force)

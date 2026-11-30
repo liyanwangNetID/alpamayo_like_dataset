@@ -15,7 +15,7 @@ from project_paths import (
     ANNOTATION_ROOT,
     MANIFEST_ROOT,
 )
-from step4.build_meta_actions_v02 import (
+from step4.build_meta_actions import (
     DEFAULT_ANCHOR_CONTRACT,
     DEFAULT_CANDIDATE_ANCHORS,
     DEFAULT_META_ACTION_CONTRACT,
@@ -35,32 +35,21 @@ class CandidateAnchorContractTests(unittest.TestCase):
     ) -> tuple[Path, Path]:
         anchor_path = directory / "anchors.jsonl"
         contract_path = directory / "contract.json"
-
-        anchor_path.write_text(
-            anchor_text,
-            encoding="utf-8",
-        )
-
+        anchor_path.write_text(anchor_text, encoding="utf-8")
         actual_digest = hashlib.sha256(
             anchor_text.encode("utf-8")
         ).hexdigest()
-
         contract = {
-            "contract_version": "0.1",
-            "producer_step": 3,
-            "candidate_anchor_count": count,
-            "candidate_anchor_sha256": (
-                digest
-                if digest is not None
-                else actual_digest
+            "record_count": count,
+            "input_sha256": "test-input",
+            "output_sha256": (
+                digest if digest is not None else actual_digest
             ),
         }
-
         contract_path.write_text(
             json.dumps(contract),
             encoding="utf-8",
         )
-
         return contract_path, anchor_path
 
     def test_valid_contract_is_accepted(self):
@@ -81,7 +70,7 @@ class CandidateAnchorContractTests(unittest.TestCase):
             )
 
             self.assertEqual(
-                contract["candidate_anchor_count"],
+                contract["record_count"],
                 2,
             )
             self.assertEqual(anchor_ids, {"a", "b"})
@@ -132,7 +121,7 @@ class CandidateAnchorContractTests(unittest.TestCase):
         self.assertEqual(
             args.anchor_contract,
             MANIFEST_ROOT
-            / "candidate_anchor_contract_v0.1.json",
+            / "candidate_anchor_contract.json",
         )
         self.assertEqual(
             DEFAULT_CANDIDATE_ANCHORS,
@@ -144,7 +133,7 @@ class CandidateAnchorContractTests(unittest.TestCase):
         )
         self.assertEqual(
             args.meta_action_contract,
-            MANIFEST_ROOT / "meta_action_contract_v0.2.json",
+            MANIFEST_ROOT / "meta_action_contract.json",
         )
         self.assertEqual(
             DEFAULT_META_ACTION_CONTRACT,

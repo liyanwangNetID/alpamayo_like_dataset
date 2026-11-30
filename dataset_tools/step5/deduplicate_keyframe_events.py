@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Step 5B v0.1 exact Anchor-level deduplication and normalization."""
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -37,7 +38,7 @@ def event_identity(event: Mapping[str, Any]) -> tuple[str, str | None]:
 
 
 def _stable_unique(values: Sequence[Any]) -> list[Any]:
-    indexed = {json.dumps(value, sort_keys=True, ensure_ascii=False): value for value in values}
+    indexed = {current_json_dumps(value, sort_keys=True, ensure_ascii=False): value for value in values}
     return [indexed[key] for key in sorted(indexed)]
 
 
@@ -97,14 +98,14 @@ def normalize_anchor_events(events: Sequence[Mapping[str, Any]]) -> list[dict[st
 
 ROOT = DATASET_RAW_ROOT
 DEFAULT_INPUT = (
-    INTERMEDIATE_ROOT / "keyframe_event_candidates_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "keyframe_event_candidates.jsonl"
 )
 DEFAULT_OUTPUT = (
     INTERMEDIATE_ROOT
-    / "keyframe_event_candidates_deduplicated_v0.1.jsonl"
+    / "keyframe_event_candidates_deduplicated.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "keyframe_event_deduplication_summary_v0.1.json"
+    REPORT_ROOT / "keyframe_event_deduplication_summary.json"
 )
 
 
@@ -187,7 +188,7 @@ def main() -> int:
             event_counts[str(event["type"])] += 1
 
     output_text = "".join(
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        current_json_dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         for record in output_records
     )
     sha256 = hashlib.sha256(output_text.encode("utf-8")).hexdigest()
@@ -214,7 +215,7 @@ def main() -> int:
     }
 
     atomic_write(args.output, output_text, args.force)
-    atomic_write(args.summary_output, json.dumps(summary, ensure_ascii=False, indent=2) + "\n", args.force)
+    atomic_write(args.summary_output, current_json_dumps(summary, ensure_ascii=False, indent=2) + "\n", args.force)
 
     print("Output:", args.output)
     print("Summary:", args.summary_output)

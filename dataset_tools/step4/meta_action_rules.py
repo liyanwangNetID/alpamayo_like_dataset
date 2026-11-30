@@ -7,7 +7,6 @@ base Meta-action rules and the reviewed v0.2.2 lateral geometry arbitration.
 from __future__ import annotations
 
 RULE_VERSION = "meta_action_rules_v0.2.3"
-SHADOW_POLICY_VERSION = "0.2.2"
 GENERATOR_VERSION = "0.2.3"
 LABEL_FORMAT_VERSION = "0.2-draft"
 

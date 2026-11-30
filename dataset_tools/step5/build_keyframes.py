@@ -22,12 +22,12 @@ def step5_commands(*, force: bool, reuse_existing_events: bool) -> tuple[tuple[s
         detect = [
             sys.executable,
             "-m",
-            "step5.detect_keyframe_events_v01",
+            "step5.detect_keyframe_events",
         ]
         deduplicate = [
             sys.executable,
             "-m",
-            "step5.deduplicate_keyframe_events_v01",
+            "step5.deduplicate_keyframe_events",
         ]
         if force:
             detect.append("--force")
@@ -37,7 +37,7 @@ def step5_commands(*, force: bool, reuse_existing_events: bool) -> tuple[tuple[s
     select = [
         sys.executable,
         "-m",
-        "step5.select_keyframes_v01",
+        "step5.select_keyframes",
     ]
     if force:
         select.append("--force")

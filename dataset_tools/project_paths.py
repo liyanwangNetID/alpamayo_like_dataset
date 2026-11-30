@@ -47,7 +47,7 @@ DATASET_RAW_ROOT = configured_path(
     default=DATASET_REPOSITORY_ROOT / ".dataset_raw_root_unconfigured",
 )
 DATASET_OUTCOME_ROOT = configured_path("DATASET_OUTCOME_ROOT", config=_LOCAL_CONFIG, default=DATASET_REPOSITORY_ROOT / "outcome")
-ANNOTATION_ROOT = DATASET_OUTCOME_ROOT / "annotations" / "v0.1-draft"
+ANNOTATION_ROOT = DATASET_OUTCOME_ROOT / "annotations"
 INTERMEDIATE_ROOT = ANNOTATION_ROOT / "intermediate"
 REPORT_ROOT = DATASET_OUTCOME_ROOT / "reports"
 SCHEMA_ROOT = DATASET_OUTCOME_ROOT / "schemas"

@@ -134,7 +134,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     paths = Step8Paths.from_data_root(args.data_root)
     formal_output = args.formal_output or (
-        paths.data_root / "annotations" / "v0.1-draft" / FORMAL_OUTPUT_NAME
+        paths.data_root / "annotations" / FORMAL_OUTPUT_NAME
     )
 
     print("[Step 8 review] Validating frozen inputs", flush=True)

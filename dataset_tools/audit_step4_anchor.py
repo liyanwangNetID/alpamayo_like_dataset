@@ -68,25 +68,20 @@ def version_key(value):
 
 
 def discover_latest_lateral_feature_file(intermediate_root):
-    candidates=[]
-    for path in intermediate_root.glob('lateral_action_features_v*.jsonl'):
-        try:
-            with path.open(encoding='utf-8') as handle:
-                first=json.loads(next(line for line in handle if line.strip()))
-            fmt=first.get('feature_format_version','0')
-            profiler=first.get('profiler_version','0')
-            candidates.append((version_key(fmt),version_key(profiler),path,fmt))
-        except (StopIteration,ValueError,json.JSONDecodeError,OSError):
-            continue
-    if not candidates:
-        raise SystemExit(f'No lateral_action_features_v*.jsonl found under {intermediate_root}')
-    candidates.sort(key=lambda x:(x[0],x[1],x[2].name))
-    return candidates[-1][2],candidates[-1][3]
+    path = intermediate_root / 'lateral_action_features.jsonl'
+    if not path.is_file():
+        raise SystemExit(f'lateral action feature file not found: {path}')
+    try:
+        with path.open(encoding='utf-8') as handle:
+            first = json.loads(next(line for line in handle if line.strip()))
+    except (StopIteration, ValueError, json.JSONDecodeError, OSError) as exc:
+        raise SystemExit(f'cannot read lateral action feature file {path}: {exc}')
+    return path, first.get('feature_format_version', 'current')
 
 
 def load_anchor(annotation_root,clip,index):
-    ann=annotation_root/'annotations/v0.1-draft'
-    cpath=ann/'candidate_anchors.jsonl'; mpath=ann/'meta_actions_v0.2.jsonl'; fpath=ann/'intermediate/meta_action_features_v0.2.jsonl'; lfpath,latest_lateral_version=discover_latest_lateral_feature_file(ann/'intermediate')
+    ann=annotation_root/'annotations'
+    cpath=ann/'candidate_anchors.jsonl'; mpath=ann/'meta_actions.jsonl'; fpath=ann/'intermediate/meta_action_features.jsonl'; lfpath,latest_lateral_version=discover_latest_lateral_feature_file(ann/'intermediate')
     if not cpath.is_file(): raise SystemExit(f'candidate anchor file not found: {cpath}')
     if not mpath.is_file(): raise SystemExit(f'meta action file not found: {mpath}')
     if not fpath.is_file(): raise SystemExit(f'meta action feature file not found: {fpath}')

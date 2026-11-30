@@ -2,7 +2,7 @@
 import unittest
 
 
-from step5.deduplicate_keyframe_events_v01 import normalize_anchor_events
+from step5.deduplicate_keyframe_events import normalize_anchor_events
 
 
 class DedupRuleTests(unittest.TestCase):

@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from step6.build_navigation_v01 import (
+from step6.build_navigation import (
     run_step6_pipeline,
     step6_commands,
 )
@@ -20,7 +20,7 @@ class Step6UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(
             [command[2] for command in commands],
             [
-                "step6.generate_expert_future_navigation_v01",
+                "step6.generate_navigation",
             ],
         )
 
@@ -38,7 +38,7 @@ class Step6UnifiedEntryTests(unittest.TestCase):
             )
         )
 
-    @patch("step6.build_navigation_v01.subprocess.run")
+    @patch("step6.build_navigation.subprocess.run")
     def test_pipeline_stops_on_failure(
         self,
         run_mock,

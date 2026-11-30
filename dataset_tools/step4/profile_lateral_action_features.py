@@ -11,6 +11,7 @@ only. Final classification thresholds belong to a later rule-scan stage.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -63,13 +64,13 @@ DEFAULT_ANCHORS = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_LANE_FEATURES = (
-    INTERMEDIATE_ROOT / "lane_matching_features_v0.2.jsonl"
+    INTERMEDIATE_ROOT / "lane_matching_features.jsonl"
 )
 DEFAULT_OUTPUT = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "lateral_action_feature_summary_v0.3.json"
+    REPORT_ROOT / "lateral_action_feature_summary.json"
 )
 
 
@@ -849,13 +850,13 @@ def main() -> int:
     }
 
     feature_text = "".join(
-        json.dumps(item, separators=(",", ":"), ensure_ascii=False) + "\n"
+        current_json_dumps(item, separators=(",", ":"), ensure_ascii=False) + "\n"
         for item in output
     )
     atomic_write(args.feature_output, feature_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n",
         args.force,
     )
     print("Feature output:", args.feature_output)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Step 5A v0.1 event-candidate detector."""
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -312,22 +313,22 @@ DEFAULT_CANDIDATE_INPUT = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_META_INPUT = (
-    ANNOTATION_ROOT / "meta_actions_v0.2.jsonl"
+    ANNOTATION_ROOT / "meta_actions.jsonl"
 )
 DEFAULT_LATERAL_INPUT = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 DEFAULT_LONGITUDINAL_INPUT = (
-    INTERMEDIATE_ROOT / "meta_action_features_v0.2.jsonl"
+    INTERMEDIATE_ROOT / "meta_action_features.jsonl"
 )
 DEFAULT_GEOMETRY_INPUT = (
-    INTERMEDIATE_ROOT / "lane_change_geometry_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_change_geometry_features.jsonl"
 )
 DEFAULT_OUTPUT = (
-    INTERMEDIATE_ROOT / "keyframe_event_candidates_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "keyframe_event_candidates.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "keyframe_event_candidate_summary_v0.1.json"
+    REPORT_ROOT / "keyframe_event_candidate_summary.json"
 )
 
 
@@ -454,7 +455,7 @@ def main() -> int:
             previous_id = anchor_id
 
     output_text = "".join(
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        current_json_dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         for record in output_records
     )
     sha256 = hashlib.sha256(output_text.encode("utf-8")).hexdigest()
@@ -477,7 +478,7 @@ def main() -> int:
     atomic_write(args.output, output_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        current_json_dumps(summary, ensure_ascii=False, indent=2) + "\n",
         args.force,
     )
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Step 5C v0.1 balanced keyframe selector."""
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -263,25 +264,22 @@ DEFAULT_CANDIDATES = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_META = (
-    ANNOTATION_ROOT / "meta_actions_v0.2.jsonl"
+    ANNOTATION_ROOT / "meta_actions.jsonl"
 )
 DEFAULT_EVENTS = (
     INTERMEDIATE_ROOT
-    / "keyframe_event_candidates_deduplicated_v0.1.jsonl"
+    / "keyframe_event_candidates_deduplicated.jsonl"
 )
 DEFAULT_OUTPUT = ANNOTATION_ROOT / "keyframes.jsonl"
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "keyframe_selection_summary_v0.1.json"
+    REPORT_ROOT / "keyframe_summary.json"
 )
 DEFAULT_META_ACTION_CONTRACT = (
-    MANIFEST_ROOT / "meta_action_contract_v0.2.json"
+    MANIFEST_ROOT / "meta_action_contract.json"
 )
 DEFAULT_KEYFRAME_CONTRACT = (
-    MANIFEST_ROOT / "keyframe_contract_v0.1.json"
+    MANIFEST_ROOT / "keyframe_contract.json"
 )
-KEYFRAME_CONTRACT_VERSION = "0.1"
-EXPECTED_META_ACTION_CONTRACT_VERSION = "0.2"
-EXPECTED_META_ACTION_PRODUCER_STEP = 4
 
 
 def read_index(path: Path) -> dict[str, dict[str, Any]]:
@@ -328,24 +326,6 @@ def validate_meta_action_contract(
 ) -> dict[str, Any]:
     contract = read_json_object(contract_path)
 
-    if (
-        str(contract.get("contract_version"))
-        != EXPECTED_META_ACTION_CONTRACT_VERSION
-    ):
-        raise ValueError(
-            "unsupported Meta-action contract version: "
-            f"{contract.get('contract_version')}"
-        )
-
-    if (
-        contract.get("producer_step")
-        != EXPECTED_META_ACTION_PRODUCER_STEP
-    ):
-        raise ValueError(
-            "Meta-action contract producer_step must be "
-            f"{EXPECTED_META_ACTION_PRODUCER_STEP}"
-        )
-
     try:
         meta_data = meta_path.read_bytes()
     except FileNotFoundError as exc:
@@ -357,7 +337,7 @@ def validate_meta_action_contract(
         meta_data
     ).hexdigest()
     expected_digest = str(
-        contract.get("meta_action_sha256", "")
+        contract.get("output_sha256", "")
     )
 
     if actual_digest != expected_digest:
@@ -367,10 +347,10 @@ def validate_meta_action_contract(
         )
 
     contract_count = int(
-        contract["meta_action_count"]
+        contract["record_count"]
     )
     contract_candidate_count = int(
-        contract["candidate_anchor_count"]
+        contract["record_count"]
     )
 
     if contract_count != candidate_count:
@@ -609,35 +589,14 @@ def main() -> int:
         quality_counts[record["meta_action"]["overall_quality_status"]] += 1
 
     output_text = "".join(
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        current_json_dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         for record in output_records
     )
     sha256 = hashlib.sha256(output_text.encode("utf-8")).hexdigest()
     keyframe_contract = {
-        "contract_version": KEYFRAME_CONTRACT_VERSION,
-        "producer_step": 5,
-        "keyframe_format_version": OUTPUT_FORMAT_VERSION,
-        "selector_version": SELECTOR_VERSION,
-        "rule_version": RULE_VERSION,
-        "meta_action_contract": str(
-            args.meta_action_contract
-        ),
-        "meta_action_sha256": str(
-            meta_action_contract["meta_action_sha256"]
-        ),
-        "candidate_anchor_count": len(candidate_ids),
-        "event_anchor_count": len(events),
-        "keyframe_count": len(output_records),
-        "keyframe_sha256": sha256,
-        "quota_policy": {
-            "mode": "proportional_to_anchor_count",
-            "reference_anchor_count": (
-                quotas["reference_anchor_count"]
-            ),
-            "current_anchor_count": (
-                quotas["anchor_count"]
-            ),
-        },
+        "record_count": len(output_records),
+        "input_sha256": str(meta_action_contract["output_sha256"]),
+        "output_sha256": sha256,
     }
 
     summary = {
@@ -660,7 +619,7 @@ def main() -> int:
             args.meta_action_contract
         ),
         "meta_action_sha256": str(
-            meta_action_contract["meta_action_sha256"]
+            meta_action_contract["output_sha256"]
         ),
         "quota_policy": {
             "mode": "proportional_to_anchor_count",
@@ -681,12 +640,12 @@ def main() -> int:
     atomic_write(args.output, output_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        current_json_dumps(summary, ensure_ascii=False, indent=2) + "\n",
         args.force,
     )
     atomic_write(
         args.keyframe_contract,
-        json.dumps(
+        current_json_dumps(
             keyframe_contract,
             ensure_ascii=False,
             indent=2,

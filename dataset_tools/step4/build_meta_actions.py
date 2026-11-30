@@ -6,6 +6,7 @@ feature inputs, applies meta_action_rules_v02 directly, and writes the final
 Meta-action labels. It does not generate v0.1 labels or Shadow artifacts.
 """
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -19,11 +20,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping
 
-from step4.meta_action_rules_v02 import (
+from step4.meta_action_rules import (
     GENERATOR_VERSION,
     LABEL_FORMAT_VERSION,
     RULE_VERSION,
-    SHADOW_POLICY_VERSION,
     make_meta_action_record,
 )
 from project_paths import (
@@ -36,32 +36,29 @@ from project_paths import (
 
 ROOT = DATASET_RAW_ROOT
 DEFAULT_LATERAL_INPUT = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 DEFAULT_LONGITUDINAL_INPUT = (
-    INTERMEDIATE_ROOT / "meta_action_features_v0.2.jsonl"
+    INTERMEDIATE_ROOT / "meta_action_features.jsonl"
 )
 DEFAULT_GEOMETRY_INPUT = (
-    INTERMEDIATE_ROOT / "lane_change_geometry_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_change_geometry_features.jsonl"
 )
 DEFAULT_OUTPUT = (
-    ANNOTATION_ROOT / "meta_actions_v0.2.jsonl"
+    ANNOTATION_ROOT / "meta_actions.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "meta_action_generation_summary_v0.2.json"
+    REPORT_ROOT / "meta_action_summary.json"
 )
 DEFAULT_CANDIDATE_ANCHORS = (
     ANNOTATION_ROOT / "candidate_anchors.jsonl"
 )
 DEFAULT_ANCHOR_CONTRACT = (
-    MANIFEST_ROOT / "candidate_anchor_contract_v0.1.json"
+    MANIFEST_ROOT / "candidate_anchor_contract.json"
 )
 DEFAULT_META_ACTION_CONTRACT = (
-    MANIFEST_ROOT / "meta_action_contract_v0.2.json"
+    MANIFEST_ROOT / "meta_action_contract.json"
 )
-META_ACTION_CONTRACT_VERSION = "0.2"
-EXPECTED_CONTRACT_VERSION = "0.1"
-EXPECTED_CONTRACT_PRODUCER_STEP = 3
 
 
 def step4_feature_commands(*, force: bool = False) -> tuple[tuple[str, ...], ...]:
@@ -159,24 +156,6 @@ def validate_candidate_anchor_contract(
 ) -> tuple[dict[str, Any], set[str]]:
     contract = read_json_object(contract_path)
 
-    if (
-        str(contract.get("contract_version"))
-        != EXPECTED_CONTRACT_VERSION
-    ):
-        raise ValueError(
-            "unsupported Candidate Anchor contract version: "
-            f"{contract.get('contract_version')}"
-        )
-
-    if (
-        contract.get("producer_step")
-        != EXPECTED_CONTRACT_PRODUCER_STEP
-    ):
-        raise ValueError(
-            "Candidate Anchor contract producer_step must be "
-            f"{EXPECTED_CONTRACT_PRODUCER_STEP}"
-        )
-
     try:
         candidate_data = candidate_anchor_path.read_bytes()
     except FileNotFoundError as exc:
@@ -189,7 +168,7 @@ def validate_candidate_anchor_contract(
         candidate_data
     ).hexdigest()
     expected_digest = str(
-        contract.get("candidate_anchor_sha256", "")
+        contract.get("output_sha256", "")
     )
 
     if actual_digest != expected_digest:
@@ -204,7 +183,7 @@ def validate_candidate_anchor_contract(
     candidate_ids = set(candidate_index)
 
     expected_count = int(
-        contract["candidate_anchor_count"]
+        contract["record_count"]
     )
 
     if len(candidate_ids) != expected_count:
@@ -373,14 +352,6 @@ def main() -> int:
             longitudinal_features=longitudinal,
             geometry_features=geometry,
         )
-        record["source_versions"] = {
-            "lateral_feature_format_version": str(
-                lateral["feature_format_version"]
-            ),
-            "longitudinal_feature_format_version": str(
-                longitudinal["feature_format_version"]
-            ),
-        }
 
         records.append(record)
         lateral_counts[str(record["lateral"]["action"])] += 1
@@ -388,40 +359,21 @@ def main() -> int:
         quality_counts[str(record["overall_quality_status"])] += 1
 
     output_text = "".join(
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        current_json_dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         for record in records
     )
     output_sha256 = hashlib.sha256(output_text.encode("utf-8")).hexdigest()
 
     meta_action_contract = {
-        "contract_version": META_ACTION_CONTRACT_VERSION,
-        "producer_step": 4,
-        "label_format_version": LABEL_FORMAT_VERSION,
-        "generator_version": GENERATOR_VERSION,
-        "rule_version": RULE_VERSION,
-        "candidate_anchor_contract": str(
-            args.anchor_contract
-        ),
-        "candidate_anchor_sha256": str(
-            anchor_contract["candidate_anchor_sha256"]
-        ),
-        "candidate_anchor_count": int(
-            anchor_contract["candidate_anchor_count"]
-        ),
-        "meta_action_count": len(records),
-        "meta_action_sha256": output_sha256,
-        "lateral_action_counts": dict(lateral_counts),
-        "longitudinal_action_counts": dict(
-            longitudinal_counts
-        ),
-        "overall_quality_counts": dict(quality_counts),
+        "record_count": len(records),
+        "input_sha256": str(anchor_contract["output_sha256"]),
+        "output_sha256": output_sha256,
     }
 
     summary = {
         "label_format_version": LABEL_FORMAT_VERSION,
         "generator_version": GENERATOR_VERSION,
         "rule_version": RULE_VERSION,
-        "shadow_policy_version": SHADOW_POLICY_VERSION,
         "production_mode": "direct_frozen_rules",
         "step4_feature_generation": (
             "reused_existing_features"
@@ -444,10 +396,10 @@ def main() -> int:
             args.candidate_anchor_input
         ),
         "candidate_anchor_sha256": str(
-            anchor_contract["candidate_anchor_sha256"]
+            anchor_contract["output_sha256"]
         ),
         "candidate_anchor_count": int(
-            anchor_contract["candidate_anchor_count"]
+            anchor_contract["record_count"]
         ),
         "anchor_coverage_valid": True,
         "lateral_action_counts": dict(lateral_counts),
@@ -459,12 +411,12 @@ def main() -> int:
     atomic_write(args.output, output_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        current_json_dumps(summary, ensure_ascii=False, indent=2) + "\n",
         args.force,
     )
     atomic_write(
         args.meta_action_contract,
-        json.dumps(
+        current_json_dumps(
             meta_action_contract,
             ensure_ascii=False,
             indent=2,

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Scan branch-relative thresholds for lateral turn candidates.
 
-Reads lateral_action_features_v0.3.jsonl only. It does not open raw clips and
+Reads lateral_action_features.jsonl only. It does not open raw clips and
 does not generate final labels. A turn candidate must already have a reliable
 left_of_natural or right_of_natural branch relation. Thresholds are applied to
 lane-relative heading evidence, never to world-coordinate yaw sign.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -28,8 +29,8 @@ from project_paths import DATASET_RAW_ROOT
 
 ROOT = DATASET_RAW_ROOT
 DEFAULT_INPUT = (
-    ROOT / "annotations" / "v0.1-draft" / "intermediate"
-    / "lateral_action_features_v0.3.jsonl"
+    ROOT / "annotations" / "intermediate"
+    / "lateral_action_features.jsonl"
 )
 DEFAULT_SUMMARY = ROOT / "reports" / "branch_relative_lateral_threshold_scan_v0.1.json"
 DEFAULT_CASES = ROOT / "reports" / "branch_relative_lateral_threshold_cases_v0.1.jsonl"
@@ -352,12 +353,12 @@ def main() -> int:
         "scan_rows": compact,
     }
     case_text = "".join(
-        json.dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n"
+        current_json_dumps(value, separators=(",", ":"), ensure_ascii=False) + "\n"
         for value in cases
     )
     atomic_write(
         args.summary_output,
-        json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n",
         args.force,
     )
     atomic_write(args.case_output, case_text, args.force)

@@ -30,7 +30,7 @@ class Step9Config:
 
     @property
     def input_path(self) -> Path:
-        return self.data_root / "annotations" / "v0.1-draft" / "structured_causality.jsonl"
+        return self.data_root / "annotations" / "structured_causality.jsonl"
 
     @property
     def input_contract_path(self) -> Path:
@@ -38,7 +38,7 @@ class Step9Config:
 
     @property
     def output_path(self) -> Path:
-        return self.data_root / "annotations" / "v0.1-draft" / "reasoning.jsonl"
+        return self.data_root / "annotations" / "reasoning.jsonl"
 
     @property
     def schema_path(self) -> Path:

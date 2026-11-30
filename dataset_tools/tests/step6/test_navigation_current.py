@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 import unittest
-from step6.generate_expert_future_navigation_v01 import (
+from step6.generate_navigation import (
     VALID_ACTIONS, VALID_QUALITY, classify_heading,
 )
 

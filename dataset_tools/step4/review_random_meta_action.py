@@ -24,11 +24,11 @@ DATA_ROOT = DATASET_RAW_ROOT
 TOOL_ROOT = Path(__file__).resolve().parent
 
 DEFAULT_LABEL_INPUT = (
-    ANNOTATION_ROOT / "meta_actions_v0.2.jsonl"
+    ANNOTATION_ROOT / "meta_actions.jsonl"
 )
 DEFAULT_REVIEW_SCRIPT = TOOL_ROOT / "review_lateral_action.py"
 DEFAULT_LATERAL_FEATURE_INPUT = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 
 

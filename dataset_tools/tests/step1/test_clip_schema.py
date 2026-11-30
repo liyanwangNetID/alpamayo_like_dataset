@@ -13,8 +13,8 @@ def test_schema_uses_implemented_versions_and_camera_order():
 def test_schema_freezes_paths_time_and_quality_contract():
     text = build_clip_schema_markdown()
     for value in (
-        "manifests/clips_v0.1.jsonl",
-        "reports/clip_manifest_summary_v0.1.json",
+        "manifests/clips.jsonl",
+        "reports/clip_manifest_summary.json",
         "integer nanoseconds",
         "metadata_readable",
         "validation_readable",

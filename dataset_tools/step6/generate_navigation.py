@@ -8,6 +8,7 @@ stopped at a controlled junction without an observed exit is retained with
 Navigation quality_status=unavailable.
 """
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -30,14 +31,15 @@ GENERATOR_VERSION = '0.4.0'
 RULE_VERSION = 'multilevel_expert_navigation_rules_v0.4.0'
 HISTORY_HORIZON_NS = 8_000_000_000
 FUTURE_HORIZON_NS = 8_000_000_000
-VALID_ACTIONS = frozenset({'follow_road', 'straight', 'left', 'right'})
+VALID_ACTIONS = frozenset({'follow_road', 'straight', 'left', 'right', 'unavailable'})
 VALID_QUALITY = frozenset({'usable', 'unavailable'})
 TURN_THRESHOLD_DEG = 20.0
 MIN_POST_JUNCTION_DISTANCE_M = 8.0
 MIN_PRE_JUNCTION_DISTANCE_M = 5.0
 WAIT_LINE_APPROACH_DISTANCE_M = 6.0
 STOPPED_FINAL_WINDOW_SEC = 1.0
-STOPPED_FINAL_DISPLACEMENT_M = 1.0
+STOPPED_FINAL_DISPLACEMENT_M = 0.5
+MIN_OBSERVED_FUTURE_PROGRESS_M = 1.0
 GEOMETRY_FALLBACK_MIN_TURN_DEG = 30.0
 TEXT = {
     'follow_road': 'Continue along the current road.',
@@ -49,7 +51,7 @@ TEXT = {
 ROOT = DATASET_RAW_ROOT
 DEFAULT_KEYFRAMES = ANNOTATION_ROOT / 'keyframes.jsonl'
 DEFAULT_OUTPUT = ANNOTATION_ROOT / 'navigation.jsonl'
-DEFAULT_SUMMARY = REPORT_ROOT / 'navigation_generation_summary_v0.4.json'
+DEFAULT_SUMMARY = REPORT_ROOT / 'navigation_summary.json'
 
 
 def normalize_angle(value: float) -> float:
@@ -58,7 +60,9 @@ def normalize_angle(value: float) -> float:
 
 def xy(point: Any) -> tuple[float, float]:
     if isinstance(point, Mapping):
-        return float(point['x']), float(point['y'])
+        return float(point["x"]), float(point["y"])
+    if isinstance(point, (tuple, list)) and len(point) >= 2:
+        return float(point[0]), float(point[1])
     return float(point.x), float(point.y)
 
 
@@ -228,7 +232,7 @@ def matched(reader: DrivingClipReader, vector_map: VectorMapReader, start_ns: in
 
 
 def unavailable(source: str, reasons: list[str], history: dict[str, Any], future: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
-    return {'action': None, 'text': None, 'quality_status': 'unavailable',
+    return {'action': 'unavailable', 'text': '', 'quality_status': 'unavailable',
             'decision_source': source, 'reasons': reasons,
             'history_horizon': history, 'future_horizon': future, 'expert_evidence': evidence}
 
@@ -268,11 +272,13 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
     evidence['history_crossed_wait_line_ids'] = sorted(history_crossed_lines)
     evidence['future_linked_wait_line_ids'] = linked_lines
 
+    # A lane-linked wait line is supporting control evidence only. It must not
+    # independently establish an intersection because map wait-line links can also
+    # occur on a single continuous curved road (for example test_clip_949).
     candidates: list[tuple[int, str, dict[str, Any]]] = []
     if future_line_crossings:
-        index, line_id = min(future_line_crossings)
-        candidates.append((index, 'wait_line_crossing', {'wait_line_id': line_id}))
-        evidence['junction_detection_layers'].append('lane_linked_wait_line')
+        evidence['junction_detection_layers'].append('lane_linked_wait_line_candidate')
+        evidence['crossed_lane_linked_wait_line_ids'] = [line_id for _, line_id in future_line_crossings]
 
     transition_map = lane_transition_indices(future_seq, len(future_points))
     history_branch_lanes = {source for _, source, _ in branch_crossings(vector_map, history_seq)}
@@ -283,6 +289,11 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
                            {'branch_lane_id': source, 'actual_successor_lane_id': target}))
     if any(source == 'branching_lane_crossing' for _, source, _ in candidates):
         evidence['junction_detection_layers'].append('multiple_successor_topology')
+        # Record whether an independently detected topology crossing is also
+        # supported by a crossed lane-linked wait line. Direction classification
+        # remains anchored to the topology crossing, not to the control line.
+        if future_line_crossings:
+            evidence['junction_detection_layers'].append('wait_line_corroborated_topology')
 
     # Controlled-intersection approach without crossing: detect stopping at the
     # linked wait line. Keep the Keyframe but make Navigation unavailable.
@@ -291,6 +302,22 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
     evidence['final_nearest_wait_line_id'] = final_line_id
     evidence['final_wait_line_distance_m'] = final_distance
     evidence['final_window_displacement_m'] = final_displacement
+    total_future_progress = cumulative_distances(future_points)[-1]
+    evidence['total_observed_future_progress_m'] = total_future_progress
+
+    # If the clip ends before any route choice is observed and the vehicle remains
+    # stationary (or makes less than 1 m total progress), no navigation instruction
+    # can be inferred. This covers stopped-at-red cases such as test_clip_1664.
+    if (future['clipped_to_clip_end'] and not candidates
+            and (final_displacement < STOPPED_FINAL_DISPLACEMENT_M
+                 or total_future_progress < MIN_OBSERVED_FUTURE_PROGRESS_M)):
+        return unavailable(
+            'insufficient_future_motion_before_clip_end',
+            ['future_horizon_clipped_to_clip_end',
+             'vehicle_remains_stationary_until_clip_end',
+             'future_navigation_intent_not_observed'],
+            history, future, evidence)
+
     if not candidates and final_line_id in linked_lines and final_line_id not in history_crossed_lines and final_distance <= WAIT_LINE_APPROACH_DISTANCE_M:
         evidence['junction_detection_layers'].append('controlled_intersection_approach')
         if final_displacement <= STOPPED_FINAL_DISPLACEMENT_M:
@@ -316,21 +343,9 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
                       ['upcoming_intersection_fully_crossed', 'classified_from_incoming_outgoing_expert_heading'],
                       history, future, evidence)
 
-    # Geometry fallback for missing successor topology: only accept a large
-    # road-level turn when a lane-linked control line exists in the future road
-    # family and enough trajectory remains on both sides. Otherwise follow road.
-    total = cumulative_distances(future_points)[-1]
-    if linked_lines and total >= MIN_PRE_JUNCTION_DISTANCE_M + MIN_POST_JUNCTION_DISTANCE_M:
-        midpoint = len(future_points) // 2
-        action, angle, geometry = classify_heading(future_points, midpoint)
-        if action in {'left', 'right'} and angle is not None and abs(angle) >= GEOMETRY_FALLBACK_MIN_TURN_DEG:
-            evidence['junction_detection_layers'].append('controlled_geometry_fallback')
-            evidence['selected_detection_layer'] = 'controlled_geometry_fallback'
-            evidence['road_level_turn_angle_deg'] = angle; evidence['road_level_geometry'] = geometry
-            evidence['crossing_complete'] = True
-            return usable(action, 'complete_intersection_crossing_geometry_fallback',
-                          ['lane_linked_control_evidence', 'topology_incomplete', 'large_expert_road_level_turn'],
-                          history, future, evidence)
+    # Do not infer an intersection from a lane-linked wait line plus trajectory
+    # curvature alone. Without independent branching topology, even a large heading
+    # change is treated as following the natural road geometry.
 
     return usable('follow_road', 'no_complete_upcoming_intersection_crossing',
                   ['future_does_not_fully_cross_upcoming_intersection'], history, future, evidence)
@@ -362,8 +377,8 @@ def main() -> int:
             raise ValueError(f"{keyframe['anchor_id']}: invalid quality {quality}")
         if quality == 'usable' and action not in VALID_ACTIONS:
             raise ValueError(f"{keyframe['anchor_id']}: usable Navigation requires one of four actions")
-        if quality == 'unavailable' and (action is not None or navigation['text'] is not None):
-            raise ValueError(f"{keyframe['anchor_id']}: unavailable Navigation must have null action/text")
+        if quality == 'unavailable' and (action != 'unavailable' or navigation['text'] != ''):
+            raise ValueError(f"{keyframe['anchor_id']}: unavailable Navigation requires action='unavailable' and empty text")
         output.append({'navigation_format_version': FORMAT_VERSION, 'generator_version': GENERATOR_VERSION,
                        'rule_version': RULE_VERSION, 'anchor_id': str(keyframe['anchor_id']),
                        'clip_id': clip_id, 'anchor_ns': int(keyframe['anchor_ns']),
@@ -376,10 +391,10 @@ def main() -> int:
                                       'meta_action_used_for_generation': False},
                        'review_status': 'pending_multilevel_v0.4'})
         qualities[quality] += 1; sources[navigation['decision_source']] += 1
-        actions[str(action) if action is not None else 'unavailable'] += 1
+        actions[str(action)] += 1
         if index == 1 or index % 100 == 0 or index == len(keyframes):
             print(f'Processed {index}/{len(keyframes)} Keyframes: {clip_id}', flush=True)
-    text = ''.join(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n' for row in output)
+    text = ''.join(current_json_dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n' for row in output)
     digest = hashlib.sha256(text.encode()).hexdigest()
     summary = {'navigation_format_version': FORMAT_VERSION, 'generator_version': GENERATOR_VERSION,
                'rule_version': RULE_VERSION, 'generated_at': datetime.now(timezone.utc).isoformat(),
@@ -388,7 +403,7 @@ def main() -> int:
                'decision_source_counts': dict(sources), 'history_horizon_sec': 8.0,
                'future_horizon_sec': 8.0, 'output_sha256': digest}
     atomic_write(args.output, text, args.force)
-    atomic_write(args.summary_output, json.dumps(summary, ensure_ascii=False, indent=2) + '\n', args.force)
+    atomic_write(args.summary_output, current_json_dumps(summary, ensure_ascii=False, indent=2) + '\n', args.force)
     print('Output:', args.output); print('Summary:', args.summary_output); print('SHA-256:', digest)
     print('Records:', len(output)); print('Actions:', dict(actions)); print('Quality:', dict(qualities))
     return 0

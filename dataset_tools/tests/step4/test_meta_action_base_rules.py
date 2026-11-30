@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 
-from step4.meta_action_rules_v02 import classify_lateral, classify_longitudinal
+from step4.meta_action_rules import classify_lateral, classify_longitudinal
 
 
 def lateral_base():

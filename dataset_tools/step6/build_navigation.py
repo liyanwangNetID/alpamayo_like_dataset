@@ -12,7 +12,7 @@ PROJECT_DIR = Path(__file__).resolve().parent.parent
 
 def step6_commands(*, force: bool) -> tuple[tuple[str, ...], ...]:
     modules = (
-        "step6.generate_expert_future_navigation_v01",
+        "step6.generate_navigation",
     )
     commands = []
     for module in modules:

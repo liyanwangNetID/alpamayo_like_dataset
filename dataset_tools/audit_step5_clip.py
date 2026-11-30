@@ -99,22 +99,21 @@ def discover_latest_jsonl(root,patterns,description):
 
 
 def discover_annotation_paths(annotation_root):
-    annotations=annotation_root/'annotations'
-    if not annotations.is_dir():
-        raise SystemExit(f'annotations directory not found: {annotations}')
-    schema_dirs=[p for p in annotations.iterdir() if p.is_dir()]
-    if not schema_dirs:
-        raise SystemExit(f'No annotation version directories found under {annotations}')
-    schema_dirs.sort(key=lambda p:(version_key(p.name),p.name))
-    ann=schema_dirs[-1]
-    inter=ann/'intermediate'
-    paths={}
-    paths['candidates'],_=discover_latest_jsonl(ann,['candidate_anchors*.jsonl'],'candidate anchors')
-    paths['raw'],_=discover_latest_jsonl(inter,['keyframe_event_candidates_v*.jsonl'], 'raw keyframe event candidates')
-    paths['dedup'],_=discover_latest_jsonl(inter,['keyframe_event_candidates_deduplicated_v*.jsonl'], 'deduplicated keyframe event candidates')
-    paths['keys'],_=discover_latest_jsonl(ann,['keyframes*.jsonl'],'final keyframes')
-    paths['meta'],_=discover_latest_jsonl(ann,['meta_actions_v*.jsonl'],'Meta-action labels')
-    return ann,paths
+    ann = annotation_root / 'annotations'
+    if not ann.is_dir():
+        raise SystemExit(f'annotations directory not found: {ann}')
+    inter = ann / 'intermediate'
+    paths = {
+        'candidates': ann / 'candidate_anchors.jsonl',
+        'raw': inter / 'keyframe_event_candidates.jsonl',
+        'dedup': inter / 'keyframe_event_candidates_deduplicated.jsonl',
+        'keys': ann / 'keyframes.jsonl',
+        'meta': ann / 'meta_actions.jsonl',
+    }
+    missing = [str(path) for path in paths.values() if not path.is_file()]
+    if missing:
+        raise SystemExit('required current-layout annotation files not found: ' + ', '.join(missing))
+    return ann, paths
 
 def by_clip(path):
     d=defaultdict(list)

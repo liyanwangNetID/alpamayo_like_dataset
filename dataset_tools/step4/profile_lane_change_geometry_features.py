@@ -13,6 +13,7 @@ profiling after the confirmed cases behave correctly.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import math
@@ -47,16 +48,16 @@ VERSION = "0.3.4"
 FORMAT_VERSION = "0.3-draft"
 ROOT = DATASET_RAW_ROOT
 DEFAULT_META_FEATURE_INPUT = (
-    INTERMEDIATE_ROOT / "meta_action_features_v0.2.jsonl"
+    INTERMEDIATE_ROOT / "meta_action_features.jsonl"
 )
 DEFAULT_LATERAL_FEATURE_INPUT = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 DEFAULT_OUTPUT = (
-    INTERMEDIATE_ROOT / "lane_change_geometry_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_change_geometry_features.jsonl"
 )
 DEFAULT_SUMMARY = (
-    REPORT_ROOT / "lane_change_geometry_feature_summary_v0.1.json"
+    REPORT_ROOT / "lane_change_geometry_feature_summary.json"
 )
 DEFAULT_ANCHORS = (
     "test_clip_096_227094511211000",   # observed keep_direction
@@ -797,13 +798,13 @@ def main() -> int:
         "in_progress_config": in_progress_config.__dict__,
     }
     output_text = "".join(
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+        current_json_dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
         for record in output
     )
     atomic_write(args.output, output_text, args.force)
     atomic_write(
         args.summary_output,
-        json.dumps(summary, ensure_ascii=False, indent=2) + "\n",
+        current_json_dumps(summary, ensure_ascii=False, indent=2) + "\n",
         args.force,
     )
     print("Feature output:", args.output)

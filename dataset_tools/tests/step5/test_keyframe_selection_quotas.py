@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from step5.select_keyframes_v01 import (
+from step5.select_keyframes import (
     DEFAULT_KEYFRAME_CONTRACT,
     REFERENCE_ANCHOR_COUNT,
     parse_args,
@@ -106,29 +106,19 @@ def write_contract_inputs(
     )
     meta_path = directory / "meta.jsonl"
     contract_path = directory / "contract.json"
-
-    meta_path.write_text(
-        meta_text,
-        encoding="utf-8",
-    )
-
+    meta_path.write_text(meta_text, encoding="utf-8")
     digest = hashlib.sha256(
         meta_text.encode("utf-8")
     ).hexdigest()
-
+    contract = {
+        "record_count": 2,
+        "input_sha256": "test-input",
+        "output_sha256": digest,
+    }
     contract_path.write_text(
-        json.dumps(
-            {
-                "contract_version": "0.2",
-                "producer_step": 4,
-                "candidate_anchor_count": 2,
-                "meta_action_count": 2,
-                "meta_action_sha256": digest,
-            }
-        ),
+        json.dumps(contract),
         encoding="utf-8",
     )
-
     return contract_path, meta_path
 
 
@@ -146,7 +136,7 @@ def test_default_keyframe_contract_path():
         args = parse_args()
 
     expected = (
-        MANIFEST_ROOT / "keyframe_contract_v0.1.json"
+        MANIFEST_ROOT / "keyframe_contract.json"
     )
 
     assert args.keyframe_contract == expected
@@ -165,7 +155,7 @@ def test_valid_meta_action_contract_is_accepted():
             2,
         )
 
-        assert contract["meta_action_count"] == 2
+        assert contract["record_count"] == 2
 
 
 def test_contract_count_mismatch_is_rejected():

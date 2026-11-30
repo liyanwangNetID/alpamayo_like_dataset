@@ -40,14 +40,14 @@ class Step8Paths:
     @classmethod
     def from_data_root(cls, data_root: Path | str | None = None) -> "Step8Paths":
         root = Path(data_root or DATASET_OUTCOME_ROOT).expanduser().resolve()
-        annotations = root / "annotations" / "v0.1-draft"
+        annotations = root / "annotations"
         return cls(
             data_root=root,
             keyframes=annotations / "keyframes.jsonl",
-            meta_actions=annotations / "meta_actions_v0.2.jsonl",
+            meta_actions=annotations / "meta_actions.jsonl",
             navigation=annotations / "navigation.jsonl",
             scene_facts=annotations / "scene_facts.jsonl",
-            keyframe_contract=root / "manifests" / "keyframe_contract_v0.1.json",
+            keyframe_contract=root / "manifests" / "keyframe_contract.json",
         )
 
     def inputs(self) -> dict[str, Path]:

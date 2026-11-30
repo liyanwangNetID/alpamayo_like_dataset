@@ -8,6 +8,7 @@ It never modifies files inside a clip directory.
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -520,12 +521,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--manifest-output",
         type=Path,
-        default=MANIFEST_ROOT / "clips_v0.1.jsonl",
+        default=MANIFEST_ROOT / "clips.jsonl",
     )
     parser.add_argument(
         "--summary-output",
         type=Path,
-        default=REPORT_ROOT / "clip_manifest_summary_v0.1.json",
+        default=REPORT_ROOT / "clip_manifest_summary.json",
     )
     parser.add_argument(
         "--force",
@@ -555,7 +556,7 @@ def main() -> int:
             print(f"Inspected {index}/{total}: {clip_dir.name}")
 
     manifest_text = "".join(
-        json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+        current_json_dumps(record, separators=(",", ":"), ensure_ascii=False)
         + "\n"
         for record in records
     )
@@ -565,7 +566,7 @@ def main() -> int:
         safe_write_text(args.manifest_output, manifest_text, args.force)
         safe_write_text(
             args.summary_output,
-            json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+            current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n",
             args.force,
         )
     except FileExistsError as exc:

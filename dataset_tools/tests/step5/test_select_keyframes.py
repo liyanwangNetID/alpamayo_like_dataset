@@ -2,7 +2,7 @@
 import unittest
 
 
-from step5.select_keyframes_v01 import (
+from step5.select_keyframes import (
     is_eligible_meta_action,
     minimum_clip_coverage_records,
     mandatory_temporal_coverage_records,

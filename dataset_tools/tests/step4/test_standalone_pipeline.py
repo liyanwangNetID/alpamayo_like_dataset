@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from step4.build_meta_actions_v02 import step4_feature_commands
+from step4.build_meta_actions import step4_feature_commands
 
 
 def test_force_is_propagated_to_every_step4_feature_stage():

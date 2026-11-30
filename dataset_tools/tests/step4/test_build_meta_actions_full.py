@@ -2,7 +2,7 @@
 import sys
 import unittest
 
-from step4.build_meta_actions_v02 import step4_feature_commands
+from step4.build_meta_actions import step4_feature_commands
 
 
 class FullStep4EntryTests(unittest.TestCase):

@@ -20,11 +20,11 @@ class BuildClipManifestPathTests(unittest.TestCase):
         self.assertEqual(args.dataset_root, DATASET_RAW_ROOT)
         self.assertEqual(
             args.manifest_output,
-            MANIFEST_ROOT / "clips_v0.1.jsonl",
+            MANIFEST_ROOT / "clips.jsonl",
         )
         self.assertEqual(
             args.summary_output,
-            REPORT_ROOT / "clip_manifest_summary_v0.1.json",
+            REPORT_ROOT / "clip_manifest_summary.json",
         )
         self.assertFalse(args.force)
 

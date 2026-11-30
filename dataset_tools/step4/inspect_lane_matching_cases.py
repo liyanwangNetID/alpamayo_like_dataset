@@ -11,6 +11,7 @@ Outputs:
 """
 
 from __future__ import annotations
+from artifact_contracts import current_json_dumps, strip_version_metadata
 
 import argparse
 import hashlib
@@ -35,7 +36,7 @@ SCRIPT_VERSION = "0.1.0"
 DIAGNOSTIC_FORMAT_VERSION = "0.1-draft"
 DEFAULT_DATASET_ROOT = DATASET_RAW_ROOT
 DEFAULT_FEATURE_INPUT = (
-    INTERMEDIATE_ROOT / "lane_matching_features_v0.1.jsonl"
+    INTERMEDIATE_ROOT / "lane_matching_features_raw.jsonl"
 )
 DEFAULT_SUMMARY_OUTPUT = (
     REPORT_ROOT / "lane_matching_case_summary_v0.1.json"
@@ -388,11 +389,11 @@ def main() -> int:
     }
 
     case_text = "".join(
-        json.dumps(record, separators=(",", ":"), ensure_ascii=False)
+        current_json_dumps(record, separators=(",", ":"), ensure_ascii=False)
         + "\n"
         for record in case_records
     )
-    summary_text = json.dumps(summary, indent=2, ensure_ascii=False) + "\n"
+    summary_text = current_json_dumps(summary, indent=2, ensure_ascii=False) + "\n"
     atomic_write_text(args.case_output, case_text, args.force)
     atomic_write_text(args.summary_output, summary_text, args.force)
 

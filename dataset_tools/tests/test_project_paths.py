@@ -20,7 +20,7 @@ def test_repository_and_outcome_paths_are_portable_and_separated():
 
 def test_output_subdirectories_are_derived_from_outcome_root():
     root = project_paths.DATASET_OUTCOME_ROOT
-    assert project_paths.ANNOTATION_ROOT == root / "annotations" / "v0.1-draft"
+    assert project_paths.ANNOTATION_ROOT == root / "annotations"
     assert project_paths.MANIFEST_ROOT == root / "manifests"
     assert project_paths.REPORT_ROOT == root / "reports"
     assert project_paths.SCHEMA_ROOT == root / "schemas"

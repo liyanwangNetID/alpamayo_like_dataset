@@ -24,22 +24,22 @@ class BuildCandidateAnchorsPathTests(unittest.TestCase):
             args = parse_args()
 
         self.assertEqual(args.dataset_root, DATASET_RAW_ROOT)
-        self.assertEqual(args.manifest, MANIFEST_ROOT / "clips_v0.1.jsonl")
+        self.assertEqual(args.manifest, MANIFEST_ROOT / "clips.jsonl")
         self.assertEqual(
             args.anchor_output,
             ANNOTATION_ROOT / "candidate_anchors.jsonl",
         )
         self.assertEqual(
             args.per_clip_output,
-            REPORT_ROOT / "candidate_anchor_per_clip_v0.1.jsonl",
+            REPORT_ROOT / "candidate_anchor_per_clip.jsonl",
         )
         self.assertEqual(
             args.summary_output,
-            REPORT_ROOT / "candidate_anchor_summary_v0.1.json",
+            REPORT_ROOT / "candidate_anchor_summary.json",
         )
         self.assertEqual(
             args.contract_output,
-            MANIFEST_ROOT / "candidate_anchor_contract_v0.1.json",
+            MANIFEST_ROOT / "candidate_anchor_contract.json",
         )
         self.assertIsNone(args.limit_clips)
         self.assertFalse(args.force)

@@ -60,7 +60,7 @@ def summary_row(joined, record, flags):
 def main():
     p = argparse.ArgumentParser(description=__doc__); p.add_argument("--data-root", type=Path); p.add_argument("--formal-output", type=Path); p.add_argument("--output", type=Path); p.add_argument("--examples-per-flag", type=int, default=12); p.add_argument("--seed", type=int, default=20261102); a = p.parse_args()
     if a.examples_per_flag < 1: raise SystemExit("--examples-per-flag must be >= 1")
-    paths = Step8Paths.from_data_root(a.data_root); formal_path = a.formal_output or paths.data_root / "annotations/v0.1-draft/structured_causality.jsonl"; output = a.output or paths.data_root / "reports/step8_semantic_gap_audit_v01.json"
+    paths = Step8Paths.from_data_root(a.data_root); formal_path = a.formal_output or paths.data_root / "annotations/structured_causality.jsonl"; output = a.output or paths.data_root / "reports/step8_semantic_gap_audit_v01.json"
     joined, provenance = load_and_validate_inputs(paths); formal = read_formal(formal_path)
     if set(formal) != {r.anchor_id for r in joined}: raise ValueError("formal Step 8 Anchors do not close to frozen joined inputs")
     counts = Counter(); candidates = defaultdict(list)

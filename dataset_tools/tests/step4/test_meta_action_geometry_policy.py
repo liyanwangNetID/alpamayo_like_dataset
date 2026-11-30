@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 import unittest
 
-from step4.meta_action_rules_v02 import (
+from step4.meta_action_rules import (
     observed_proposal,
     reviewed_in_progress_proposal,
     reviewed_lane_change_to_turn_allowed,

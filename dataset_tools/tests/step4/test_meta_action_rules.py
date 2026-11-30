@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from step4.meta_action_rules_v02 import classify_final_lateral, classify_lateral
+from step4.meta_action_rules import classify_final_lateral, classify_lateral
 
 
 def base_lateral(action_relation=None):

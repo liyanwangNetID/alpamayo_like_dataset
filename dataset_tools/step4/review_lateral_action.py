@@ -33,7 +33,7 @@ from project_paths import (
 
 ROOT = DATASET_RAW_ROOT
 DEFAULT_LATERAL_FEATURES = (
-    INTERMEDIATE_ROOT / "lateral_action_features_v0.3.jsonl"
+    INTERMEDIATE_ROOT / "lateral_action_features.jsonl"
 )
 DEFAULT_SCAN_CASES = (
     REPORT_ROOT / "lateral_threshold_scan_cases_v0.1.jsonl"

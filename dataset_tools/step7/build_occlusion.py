@@ -189,7 +189,7 @@ def attach_coverage(*, summary: Mapping[str, Any], coverage: AnchorCoverage) -> 
 KEYFRAME_PATH = ANNOTATION_ROOT / 'keyframes.jsonl'
 OUTPUT_PATH = ANNOTATION_ROOT / 'step7e_geometric_occlusion_evidence_v02.jsonl'
 SUMMARY_PATH = ANNOTATION_ROOT / 'step7e_geometric_occlusion_evidence_v02.summary.json'
-KEYFRAME_CONTRACT_PATH = MANIFEST_ROOT / 'keyframe_contract_v0.1.json'
+KEYFRAME_CONTRACT_PATH = MANIFEST_ROOT / 'keyframe_contract.json'
 RASTER_WIDTH = 480
 RASTER_HEIGHT = 270
 MAXIMUM_DEPTH = 8

@@ -18,7 +18,7 @@ from step10.schema import BUILDER_VERSION, FORMAT_VERSION, FRAME_OFFSETS_NS, sam
 
 CANDIDATES = ANNOTATION_ROOT / "candidate_anchors.jsonl"
 KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
-META_ACTIONS = ANNOTATION_ROOT / "meta_actions_v0.2.jsonl"
+META_ACTIONS = ANNOTATION_ROOT / "meta_actions.jsonl"
 NAVIGATION = ANNOTATION_ROOT / "navigation.jsonl"
 SCENE_FACTS = ANNOTATION_ROOT / "scene_facts.jsonl"
 STRUCTURED = ANNOTATION_ROOT / "structured_causality.jsonl"

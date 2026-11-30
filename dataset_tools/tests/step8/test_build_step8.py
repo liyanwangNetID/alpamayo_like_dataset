@@ -18,8 +18,8 @@ from step8.contract import Step8Paths
 
 def record(*, anchor="test_clip_001_10", relation="aligns_with", actor=False):
     nodes = [
-        {"node_id": "decision_lateral", "node_type": "lateral_decision", "value": {"action": "keep_direction"}, "source_ref": "meta_actions_v0.2.jsonl"},
-        {"node_id": "decision_longitudinal", "node_type": "longitudinal_decision", "value": {"action": "decelerate"}, "source_ref": "meta_actions_v0.2.jsonl"},
+        {"node_id": "decision_lateral", "node_type": "lateral_decision", "value": {"action": "keep_direction"}, "source_ref": "meta_actions.jsonl"},
+        {"node_id": "decision_longitudinal", "node_type": "longitudinal_decision", "value": {"action": "decelerate"}, "source_ref": "meta_actions.jsonl"},
         {"node_id": "navigation_intent", "node_type": "navigation_intent", "value": {"action": "straight"}, "source_ref": "navigation.jsonl"},
     ]
     source = "navigation_intent"
@@ -69,14 +69,14 @@ def record(*, anchor="test_clip_001_10", relation="aligns_with", actor=False):
 
 
 def paths(root: Path) -> Step8Paths:
-    annotations = root / "annotations" / "v0.1-draft"
+    annotations = root / "annotations"
     return Step8Paths(
         data_root=root,
         keyframes=annotations / "keyframes.jsonl",
-        meta_actions=annotations / "meta_actions_v0.2.jsonl",
+        meta_actions=annotations / "meta_actions.jsonl",
         navigation=annotations / "navigation.jsonl",
         scene_facts=annotations / "scene_facts.jsonl",
-        keyframe_contract=root / "manifests" / "keyframe_contract_v0.1.json",
+        keyframe_contract=root / "manifests" / "keyframe_contract.json",
     )
 
 
@@ -122,7 +122,7 @@ def test_canonical_json_is_byte_stable():
 
 def test_output_paths_follow_data_root(tmp_path):
     value = output_paths(paths(tmp_path))
-    assert value["output"] == tmp_path / "annotations" / "v0.1-draft" / "structured_causality.jsonl"
+    assert value["output"] == tmp_path / "annotations" / "structured_causality.jsonl"
     assert value["schema"] == tmp_path / "schemas" / "structured_causality_schema_v0.1-draft.json"
     assert value["summary"] == tmp_path / "reports" / "step8_structured_causality_summary_v01.json"
     assert value["contract"] == tmp_path / "manifests" / "structured_causality_contract_v0.1.json"

@@ -7,7 +7,7 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from step5.build_keyframes_v01 import (
+from step5.build_keyframes import (
     run_step5_pipeline,
     step5_commands,
 )
@@ -23,9 +23,9 @@ class Step5UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(
             [command[2] for command in commands],
             [
-                "step5.detect_keyframe_events_v01",
-                "step5.deduplicate_keyframe_events_v01",
-                "step5.select_keyframes_v01",
+                "step5.detect_keyframe_events",
+                "step5.deduplicate_keyframe_events",
+                "step5.select_keyframes",
             ],
         )
 
@@ -55,10 +55,10 @@ class Step5UnifiedEntryTests(unittest.TestCase):
         self.assertEqual(len(commands), 1)
         self.assertEqual(
             commands[0][2],
-            "step5.select_keyframes_v01",
+            "step5.select_keyframes",
         )
 
-    @patch("step5.build_keyframes_v01.subprocess.run")
+    @patch("step5.build_keyframes.subprocess.run")
     def test_pipeline_stops_on_stage_failure(
         self,
         run_mock,

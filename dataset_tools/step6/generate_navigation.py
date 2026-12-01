@@ -5,7 +5,8 @@ A junction is detected from lane-linked wait lines first, branching topology
 second, and trajectory/road geometry fallback third. A road-level instruction
 is emitted only after the expert future fully crosses the junction. A vehicle
 stopped at a controlled junction without an observed exit is retained with
-Navigation quality_status=unavailable.
+a valid unknown Navigation label; unavailable is reserved for missing or
+unusable source data.
 """
 from __future__ import annotations
 from artifact_contracts import current_json_dumps, strip_version_metadata
@@ -31,12 +32,14 @@ GENERATOR_VERSION = '0.4.0'
 RULE_VERSION = 'multilevel_expert_navigation_rules_v0.4.0'
 HISTORY_HORIZON_NS = 8_000_000_000
 FUTURE_HORIZON_NS = 8_000_000_000
-VALID_ACTIONS = frozenset({'follow_road', 'straight', 'left', 'right', 'unavailable'})
-VALID_QUALITY = frozenset({'usable', 'unavailable'})
+VALID_ACTIONS = frozenset({'follow_road', 'straight', 'left', 'right', 'unknown', 'unavailable'})
+VALID_QUALITY = frozenset({'usable', 'unknown', 'unavailable'})
 TURN_THRESHOLD_DEG = 20.0
 MIN_POST_JUNCTION_DISTANCE_M = 8.0
 MIN_PRE_JUNCTION_DISTANCE_M = 5.0
 WAIT_LINE_APPROACH_DISTANCE_M = 6.0
+CONTROL_ZONE_RADIUS_M = 40.0
+CONTROL_ZONE_MIN_WAIT_LINES = 2
 STOPPED_FINAL_WINDOW_SEC = 1.0
 STOPPED_FINAL_DISPLACEMENT_M = 0.5
 MIN_OBSERVED_FUTURE_PROGRESS_M = 1.0
@@ -161,6 +164,59 @@ def nearest_wait_line_distance(point: Any, controls: Mapping[str, Any]) -> tuple
     return best_id, best
 
 
+def wait_line_centroid(line: Mapping[str, Any]) -> tuple[float, float] | None:
+    points = wait_line_points(line)
+    if not points:
+        return None
+    coords = [xy(point) for point in points]
+    return (sum(x for x, _ in coords) / len(coords),
+            sum(y for _, y in coords) / len(coords))
+
+
+def is_explicit_stop_wait_line(line: Mapping[str, Any]) -> bool:
+    return (not bool(line.get('is_implicit', False))
+            and str(line.get('wait_line_type', '')).upper() == 'STOP')
+
+
+def geometric_control_zone(
+    crossed_line_id: str,
+    controls: Mapping[str, Any],
+) -> dict[str, Any] | None:
+    # Confirm a controlled junction from wait-line coordinates, not Lane IDs.
+    # The crossed line must be an explicit STOP line, with at least one
+    # additional wait line inside the same 40 m local control zone.
+    item = controls.get(str(crossed_line_id))
+    if item is None:
+        return None
+    line, _ = item
+    if not is_explicit_stop_wait_line(line):
+        return None
+    center = wait_line_centroid(line)
+    if center is None:
+        return None
+    nearby = []
+    explicit = []
+    for other_id, (other, _) in controls.items():
+        other_center = wait_line_centroid(other)
+        if other_center is None:
+            continue
+        separation = distance(center, other_center)
+        if separation <= CONTROL_ZONE_RADIUS_M:
+            nearby.append({'wait_line_id': str(other_id),
+                           'distance_m': separation,
+                           'is_implicit': bool(other.get('is_implicit', False)),
+                           'wait_line_type': str(other.get('wait_line_type', 'UNKNOWN'))})
+            if is_explicit_stop_wait_line(other):
+                explicit.append(str(other_id))
+    if len(nearby) < CONTROL_ZONE_MIN_WAIT_LINES:
+        return None
+    nearby.sort(key=lambda row: (float(row['distance_m']), str(row['wait_line_id'])))
+    return {'crossed_explicit_stop_wait_line_id': str(crossed_line_id),
+            'nearby_control_line_count': len(nearby),
+            'nearby_explicit_stop_line_count': len(explicit),
+            'nearby_control_lines': nearby}
+
+
 def crossing_index(points: Sequence[Any], line: Mapping[str, Any]) -> int | None:
     line_points = wait_line_points(line)
     for index, (first, second) in enumerate(zip(points, points[1:])):
@@ -195,24 +251,62 @@ def lane_transition_indices(lane_sequence: Sequence[str], trajectory_length: int
     return {index: round(index * max(0, trajectory_length - 1) / max(1, len(lane_sequence) - 1)) for index in range(len(lane_sequence))}
 
 
-def classify_heading(points: Sequence[Any], crossing: int) -> tuple[str | None, float | None, dict[str, Any]]:
-    cumulative = cumulative_distances(points)
-    if not cumulative or crossing >= len(cumulative):
+def classify_heading(history_points: Sequence[Any], future_points: Sequence[Any], crossing: int) -> tuple[str | None, float | None, dict[str, Any]]:
+    future_cumulative = cumulative_distances(future_points)
+    if not future_cumulative or crossing >= len(future_cumulative):
         return None, None, {'reason': 'invalid_crossing_index'}
-    cross_arc = cumulative[crossing]; total = cumulative[-1]
-    before = cross_arc
-    after = total - cross_arc
+
+    cross_arc = future_cumulative[crossing]
+    future_total = future_cumulative[-1]
+    after = future_total - cross_arc
+
+    # Use all available trajectory before the crossing, including the anchor
+    # history. Avoid duplicating the anchor point shared by both ranges.
+    incoming_points = list(history_points)
+    future_prefix = list(future_points[:crossing + 1])
+    if incoming_points and future_prefix and distance(incoming_points[-1], future_prefix[0]) <= 0.01:
+        future_prefix = future_prefix[1:]
+    incoming_points.extend(future_prefix)
+    incoming_cumulative = cumulative_distances(incoming_points)
+    before = incoming_cumulative[-1] if incoming_cumulative else 0.0
+
+    geometry = {
+        'pre_distance_m': before,
+        'post_distance_m': after,
+        'history_assisted_incoming_heading': True,
+        'history_point_count_used': len(history_points),
+        'future_prefix_point_count_used': crossing + 1,
+    }
     if before < MIN_PRE_JUNCTION_DISTANCE_M or after < MIN_POST_JUNCTION_DISTANCE_M:
-        return None, None, {'pre_distance_m': before, 'post_distance_m': after}
-    incoming = robust_heading(points, max(0.0, cross_arc - 12.0), max(0.0, cross_arc - 2.0))
-    outgoing = robust_heading(points, min(total, cross_arc + 2.0), min(total, cross_arc + 14.0))
+        geometry['reason'] = 'insufficient_pre_or_post_junction_distance'
+        return None, None, geometry
+
+    incoming = robust_heading(
+        incoming_points,
+        max(0.0, before - 12.0),
+        max(0.0, before - 2.0),
+    )
+
+    # Keep outgoing future-only and use the final 10 m of the observed 8 s future.
+    outgoing_start = max(cross_arc + 2.0, future_total - 10.0)
+    outgoing_end = future_total
+    outgoing = robust_heading(future_points, outgoing_start, outgoing_end)
+    geometry.update({
+        'outgoing_segment_start_m': outgoing_start,
+        'outgoing_segment_end_m': outgoing_end,
+        'outgoing_segment_length_m': outgoing_end - outgoing_start,
+    })
     if incoming is None or outgoing is None:
-        return None, None, {'pre_distance_m': before, 'post_distance_m': after, 'reason': 'unstable_heading_segments'}
+        geometry['reason'] = 'unstable_heading_segments'
+        return None, None, geometry
+
     angle = math.degrees(normalize_angle(outgoing - incoming))
     action = 'left' if angle >= TURN_THRESHOLD_DEG else 'right' if angle <= -TURN_THRESHOLD_DEG else 'straight'
-    return action, angle, {'pre_distance_m': before, 'post_distance_m': after,
-                           'incoming_heading_rad': incoming, 'outgoing_heading_rad': outgoing}
-
+    geometry.update({
+        'incoming_heading_rad': incoming,
+        'outgoing_heading_rad': outgoing,
+    })
+    return action, angle, geometry
 
 def final_window_displacement(points: Sequence[Any], seconds: float = STOPPED_FINAL_WINDOW_SEC) -> float:
     if len(points) < 2:
@@ -233,6 +327,12 @@ def matched(reader: DrivingClipReader, vector_map: VectorMapReader, start_ns: in
 
 def unavailable(source: str, reasons: list[str], history: dict[str, Any], future: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
     return {'action': 'unavailable', 'text': '', 'quality_status': 'unavailable',
+            'decision_source': source, 'reasons': reasons,
+            'history_horizon': history, 'future_horizon': future, 'expert_evidence': evidence}
+
+
+def unknown(source: str, reasons: list[str], history: dict[str, Any], future: dict[str, Any], evidence: dict[str, Any]) -> dict[str, Any]:
+    return {'action': 'unknown', 'text': '', 'quality_status': 'unknown',
             'decision_source': source, 'reasons': reasons,
             'history_horizon': history, 'future_horizon': future, 'expert_evidence': evidence}
 
@@ -272,13 +372,24 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
     evidence['history_crossed_wait_line_ids'] = sorted(history_crossed_lines)
     evidence['future_linked_wait_line_ids'] = linked_lines
 
-    # A lane-linked wait line is supporting control evidence only. It must not
-    # independently establish an intersection because map wait-line links can also
-    # occur on a single continuous curved road (for example test_clip_949).
+    # First decide whether this is an intersection. Lane topology remains
+    # auxiliary because manually annotated successor/predecessor relationships and
+    # LaneMatcher transitions are incomplete around connectors. A crossed explicit
+    # STOP line inside a coordinate-defined multi-line control zone is sufficient
+    # strong evidence of a controlled intersection. Implicit/UNKNOWN lines alone
+    # remain weak evidence, which protects curved-road cases such as test_clip_949.
     candidates: list[tuple[int, str, dict[str, Any]]] = []
+    future_crossed_line_ids = {line_id for _, line_id in future_line_crossings}
     if future_line_crossings:
         evidence['junction_detection_layers'].append('lane_linked_wait_line_candidate')
-        evidence['crossed_lane_linked_wait_line_ids'] = [line_id for _, line_id in future_line_crossings]
+        evidence['crossed_lane_linked_wait_line_ids'] = sorted(future_crossed_line_ids)
+        for index, line_id in sorted(future_line_crossings):
+            zone = geometric_control_zone(line_id, controls)
+            if zone is None:
+                continue
+            candidates.append((index, 'geometric_control_zone_crossing', zone))
+            evidence['junction_detection_layers'].append('crossed_explicit_stop_in_geometric_control_zone')
+            break
 
     transition_map = lane_transition_indices(future_seq, len(future_points))
     history_branch_lanes = {source for _, source, _ in branch_crossings(vector_map, history_seq)}
@@ -288,15 +399,13 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
         candidates.append((transition_map.get(lane_index + 1, 0), 'branching_lane_crossing',
                            {'branch_lane_id': source, 'actual_successor_lane_id': target}))
     if any(source == 'branching_lane_crossing' for _, source, _ in candidates):
-        evidence['junction_detection_layers'].append('multiple_successor_topology')
-        # Record whether an independently detected topology crossing is also
-        # supported by a crossed lane-linked wait line. Direction classification
-        # remains anchored to the topology crossing, not to the control line.
+        evidence['junction_detection_layers'].append('multiple_successor_topology_auxiliary')
         if future_line_crossings:
             evidence['junction_detection_layers'].append('wait_line_corroborated_topology')
 
     # Controlled-intersection approach without crossing: detect stopping at the
-    # linked wait line. Keep the Keyframe but make Navigation unavailable.
+    # linked wait line. Keep the Keyframe and label Navigation unknown when the
+    # future trajectory does not reveal a route choice.
     final_line_id, final_distance = nearest_wait_line_distance(future_points[-1], controls)
     final_displacement = final_window_displacement(future_points)
     evidence['final_nearest_wait_line_id'] = final_line_id
@@ -309,35 +418,43 @@ def derive_one(reader: DrivingClipReader, vector_map: VectorMapReader, raw_map: 
     # stationary (or makes less than 1 m total progress), no navigation instruction
     # can be inferred. This covers stopped-at-red cases such as test_clip_1664.
     if (future['clipped_to_clip_end'] and not candidates
-            and (final_displacement < STOPPED_FINAL_DISPLACEMENT_M
-                 or total_future_progress < MIN_OBSERVED_FUTURE_PROGRESS_M)):
-        return unavailable(
-            'insufficient_future_motion_before_clip_end',
+            and final_displacement < STOPPED_FINAL_DISPLACEMENT_M
+            and total_future_progress < MIN_OBSERVED_FUTURE_PROGRESS_M):
+        return unknown(
+            'future_navigation_intent_not_observed_before_clip_end',
             ['future_horizon_clipped_to_clip_end',
              'vehicle_remains_stationary_until_clip_end',
              'future_navigation_intent_not_observed'],
             history, future, evidence)
 
-    if not candidates and final_line_id in linked_lines and final_line_id not in history_crossed_lines and final_distance <= WAIT_LINE_APPROACH_DISTANCE_M:
+    if (not candidates
+            and final_line_id in linked_lines
+            and final_line_id not in history_crossed_lines
+            and final_line_id not in future_crossed_line_ids
+            and final_distance <= WAIT_LINE_APPROACH_DISTANCE_M):
         evidence['junction_detection_layers'].append('controlled_intersection_approach')
         if final_displacement <= STOPPED_FINAL_DISPLACEMENT_M:
-            return unavailable('stopped_at_upcoming_intersection_without_exit',
-                               ['lane_linked_wait_line_ahead', 'future_does_not_complete_intersection_crossing', 'expert_stops_at_control_line'],
-                               history, future, evidence)
+            return unknown('stopped_at_upcoming_intersection_without_exit',
+                           ['lane_linked_wait_line_ahead', 'future_does_not_complete_intersection_crossing',
+                            'expert_stops_at_control_line', 'future_navigation_intent_not_observed'],
+                           history, future, evidence)
         return usable('follow_road', 'approaching_intersection_without_crossing',
                       ['lane_linked_wait_line_ahead', 'future_does_not_complete_intersection_crossing'], history, future, evidence)
 
     if candidates:
         crossing, layer, detail = min(candidates, key=lambda item: item[0])
-        action, angle, geometry = classify_heading(future_points, crossing)
+        action, angle, geometry = classify_heading(history_points, future_points, crossing)
         evidence.update(detail); evidence['selected_detection_layer'] = layer
         evidence['crossing_point_index'] = crossing; evidence['road_level_turn_angle_deg'] = angle
         evidence['road_level_geometry'] = geometry
         if action is None:
-            # Reached/crossed evidence but no stable outgoing segment: direction unavailable.
-            return unavailable('intersection_exit_not_observed',
-                               ['upcoming_intersection_detected', 'insufficient_stable_post_intersection_trajectory'],
-                               history, future, evidence)
+            # The sample remains valid, but history plus future cannot form stable
+            # incoming/outgoing directions. Preserve it as unknown, not unavailable.
+            return unknown('intersection_exit_not_observed',
+                           ['upcoming_intersection_detected',
+                            'insufficient_stable_incoming_or_post_intersection_trajectory',
+                            'future_navigation_intent_not_observed'],
+                           history, future, evidence)
         evidence['crossing_complete'] = True
         return usable(action, f'complete_intersection_crossing_{layer}',
                       ['upcoming_intersection_fully_crossed', 'classified_from_incoming_outgoing_expert_heading'],
@@ -387,6 +504,8 @@ def main() -> int:
                                       'future_ego_trajectory_used_for_offline_navigation_label': True,
                                       'past_or_future_ego_trajectory_exposed_to_model': False,
                                       'wait_line_and_lane_topology_used': True,
+                                      'wait_line_coordinate_geometry_primary': True,
+                                      'lane_topology_used_as_auxiliary': True,
                                       'original_route_used_for_generation': False,
                                       'meta_action_used_for_generation': False},
                        'review_status': 'pending_multilevel_v0.4'})

@@ -54,16 +54,22 @@ def main() -> int:
 
     INTERMEDIATE_ROOT.mkdir(parents=True, exist_ok=True)
     temporary = OUTPUT_PATH.with_suffix(".jsonl.tmp")
-    readers = {}
+    # Keyframes are sorted by clip_id. Keep only the active DrivingClipReader;
+    # retaining one reader per Clip keeps every parsed Ego/Actor index resident
+    # and exhausted 32 GiB on the full dataset.
+    current_clip_id = None
+    reader = None
     exported_rows = []
     with temporary.open("w", encoding="utf-8") as output:
         for keyframe in keyframes:
             clip_id = str(keyframe["clip_id"])
             anchor_id = str(keyframe["anchor_id"])
             anchor_ns = int(keyframe["anchor_ns"])
-            reader = readers.setdefault(
-                clip_id, DrivingClipReader(DATASET_RAW_ROOT / clip_id)
-            )
+            if clip_id != current_clip_id:
+                reader = DrivingClipReader(DATASET_RAW_ROOT / clip_id)
+                current_clip_id = clip_id
+            if reader is None:
+                raise RuntimeError("active Clip reader was not initialized")
             ego = reader.get_recorded_ego_state_at_or_before(anchor_ns)
             if ego is None or ego.stamp_ns != anchor_ns:
                 raise RuntimeError(f"Exact recorded Ego unavailable: {anchor_id}")

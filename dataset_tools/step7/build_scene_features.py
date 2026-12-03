@@ -67,7 +67,11 @@ def main():
     expected = {str(row["anchor_id"]) for row in keyframes}
     if set(ego_road) != expected or set(roles) != expected:
         raise ValueError("7I-7K Anchor inputs do not close to Keyframes")
-    readers = {}
+    # Keyframes are sorted by clip_id. Keep only the active reader;
+    # caching all Clip readers retains every parsed Ego/Actor index and grows
+    # linearly until the process is killed by the 32 GiB memory limit.
+    current_clip_id = None
+    reader = None
     rows = []
     temporary = OUTPUT.with_suffix(".jsonl.tmp")
     last_progress = started
@@ -76,7 +80,11 @@ def main():
             anchor = str(keyframe["anchor_id"])
             clip = str(keyframe["clip_id"])
             anchor_ns = int(keyframe["anchor_ns"])
-            reader = readers.setdefault(clip, DrivingClipReader(DATASET_RAW_ROOT / clip))
+            if clip != current_clip_id:
+                reader = DrivingClipReader(DATASET_RAW_ROOT / clip)
+                current_clip_id = clip
+            if reader is None:
+                raise RuntimeError("active Clip reader was not initialized")
             ego = reader.get_recorded_ego_state_at_or_before(anchor_ns)
             actors = reader.get_actors_at(anchor_ns)
             if ego is None or ego.stamp_ns != anchor_ns or actors is None or actors.stamp_ns != anchor_ns:

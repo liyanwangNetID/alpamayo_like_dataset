@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import gc
 from collections import Counter
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -221,16 +222,33 @@ def validate_keyframe_contract(*, contract_path: Path, keyframe_path: Path, keyf
     contract = json.loads(contract_path.read_text(encoding='utf-8'))
     if not isinstance(contract, dict):
         raise ValueError('Keyframe contract root must be an object')
-    if str(contract.get('contract_version')) != '0.1':
-        raise ValueError('unsupported Keyframe contract version')
-    if contract.get('producer_step') != 5:
-        raise ValueError('Keyframe contract producer_step must be 5')
+
+    # Current layout intentionally carries no business-version metadata. Validate
+    # the artifact by its current contract fields, content hash, and record count.
+    if {'record_count', 'input_sha256', 'output_sha256'} <= set(contract):
+        expected_count = int(contract['record_count'])
+        expected_sha256 = str(contract['output_sha256'])
+        contract_kind = 'current_layout'
+    # Retain read compatibility for older already-generated contracts.
+    elif str(contract.get('contract_version')) == '0.1' and contract.get('producer_step') == 5:
+        expected_count = int(contract['keyframe_count'])
+        expected_sha256 = str(contract['keyframe_sha256'])
+        contract_kind = 'legacy_v0.1'
+    else:
+        raise ValueError('unsupported Keyframe contract layout')
+
     actual = hashlib.sha256(keyframe_path.read_bytes()).hexdigest()
-    if actual != str(contract.get('keyframe_sha256', '')):
+    if actual != expected_sha256:
         raise ValueError('Keyframe SHA-256 mismatch')
-    if len(keyframes) != int(contract['keyframe_count']):
+    if len(keyframes) != expected_count:
         raise ValueError('Keyframe count mismatch')
-    return contract
+
+    return {
+        **contract,
+        'validated_keyframe_count': expected_count,
+        'validated_keyframe_sha256': expected_sha256,
+        'validated_contract_kind': contract_kind,
+    }
 
 def exact_inputs(reader: DrivingClipReader, anchor_ns: int):
     ego = reader.get_recorded_ego_state_at_or_before(anchor_ns)
@@ -271,32 +289,205 @@ def _duration(seconds: float) -> str:
     return f'{hours:02d}:{minutes:02d}:{seconds:02d}'
 
 def export(*, keyframe_path: Path, output_path: Path, summary_path: Path, keyframe_contract_path: Path):
+    """Stream one Anchor at a time with an atomic resume checkpoint.
+
+    Output ordering stays identical to the former all-in-memory implementation:
+    keyframes are sorted by anchor_id and each Anchor is sorted by track_id.
+    """
     started = time.monotonic()
     keyframes = read_keyframes(keyframe_path)
-    contract = validate_keyframe_contract(contract_path=keyframe_contract_path, keyframe_path=keyframe_path, keyframes=keyframes)
-    prepared = []
-    readers = {}
-    for index, keyframe in enumerate(keyframes, start=1):
-        clip_id = str(keyframe['clip_id'])
-        reader = readers.setdefault(clip_id, DrivingClipReader(DATASET_RAW_ROOT / clip_id))
-        prepared.extend(build_anchor_inputs(keyframe=keyframe, reader=reader))
-        if index % 10 == 0 or index == len(keyframes):
-            elapsed = time.monotonic() - started
-            rate = index / elapsed if elapsed else 0.0
-            eta = (len(keyframes) - index) / rate if rate else 0.0
-            print(f'[Step 7E] {index}/{len(keyframes)} | rows {len(prepared)} | elapsed {_duration(elapsed)} | rate {rate:.2f}/s | ETA {_duration(eta)}', flush=True)
-    summary = write_evidence(inputs=prepared, output_path=output_path, summary_path=summary_path)
-    coverage = summarize_anchor_coverage(keyframes=keyframes, exported_identities=tuple(((str(item.keyframe['anchor_id']), item.context.track_id) for item in prepared)), reader_factory=lambda clip_id: DrivingClipReader(DATASET_RAW_ROOT / clip_id))
-    summary = attach_coverage(summary=summary, coverage=coverage)
-    summary.update({'keyframe_contract': str(keyframe_contract_path), 'keyframe_count': int(contract['keyframe_count']), 'keyframe_sha256': str(contract['keyframe_sha256']), 'keyframe_contract_version': str(contract['contract_version'])})
-    temporary = summary_path.with_suffix(summary_path.suffix + '.tmp')
-    temporary.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    os.replace(temporary, summary_path)
+    contract = validate_keyframe_contract(
+        contract_path=keyframe_contract_path,
+        keyframe_path=keyframe_path,
+        keyframes=keyframes,
+    )
+    output_path = Path(output_path)
+    summary_path = Path(summary_path)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    summary_path.parent.mkdir(parents=True, exist_ok=True)
+    partial_path = output_path.with_suffix(output_path.suffix + '.partial')
+    checkpoint_path = output_path.with_suffix(output_path.suffix + '.checkpoint.json')
+
+    status_counts = Counter()
+    class_counts = Counter()
+    projection_status_counts = Counter()
+    projection_camera_counts = Counter()
+    projection_parent_status_counts = Counter()
+    per_actor = Counter()
+    actors_with_projection_by_status = Counter()
+    row_count = 0
+    actor_to_actor_evaluated_count = 0
+    static_occlusion_evaluated_count = 0
+    anchors_with_rows: set[str] = set()
+    rowless_evidence: list[dict[str, Any]] = []
+    seen_identities: set[tuple[str, str]] = set()
+    start_index = 0
+
+    def consume_record(record: Mapping[str, Any]) -> None:
+        nonlocal row_count, actor_to_actor_evaluated_count, static_occlusion_evaluated_count
+        identity = (str(record['anchor_id']), str(record['track_id']))
+        if identity in seen_identities:
+            raise ValueError(f'duplicate anchor_id/track_id export key: {identity}')
+        seen_identities.add(identity)
+        anchors_with_rows.add(identity[0])
+        row_count += 1
+        status = str(record['evidence_status'])
+        status_counts[status] += 1
+        class_counts[str(record['label_class'])] += 1
+        actor_to_actor_evaluated_count += int(bool(record['actor_to_actor_occlusion_evaluated']))
+        static_occlusion_evaluated_count += int(bool(record['static_occlusion_evaluated']))
+        projections = tuple(record['candidate_without_sampled_surface_projection_evidence'])
+        per_actor[len(projections)] += 1
+        if projections:
+            actors_with_projection_by_status[status] += 1
+        for projection in projections:
+            projection_status_counts[str(projection['evidence_status'])] += 1
+            projection_camera_counts[str(projection['camera_name'])] += 1
+            projection_parent_status_counts[status] += 1
+
+    def checkpoint_payload(next_index: int, partial_size: int) -> dict[str, Any]:
+        return {
+            'streaming_checkpoint_layout': 1,
+            'keyframe_sha256': str(contract['validated_keyframe_sha256']),
+            'keyframe_count': len(keyframes),
+            'next_keyframe_index': next_index,
+            'partial_size_bytes': partial_size,
+            'rowless_anchor_snapshot_evidence': rowless_evidence,
+        }
+
+    if checkpoint_path.is_file():
+        checkpoint = json.loads(checkpoint_path.read_text(encoding='utf-8'))
+        if checkpoint.get('streaming_checkpoint_layout') != 1:
+            raise ValueError('unsupported occlusion checkpoint layout')
+        if checkpoint.get('keyframe_sha256') != str(contract['validated_keyframe_sha256']):
+            raise ValueError('occlusion checkpoint Keyframe SHA-256 mismatch')
+        if int(checkpoint.get('keyframe_count', -1)) != len(keyframes):
+            raise ValueError('occlusion checkpoint Keyframe count mismatch')
+        if not partial_path.is_file():
+            raise ValueError('occlusion checkpoint exists but partial output is missing')
+        start_index = int(checkpoint['next_keyframe_index'])
+        partial_size = int(checkpoint['partial_size_bytes'])
+        with partial_path.open('r+b') as partial:
+            partial.truncate(partial_size)
+        rowless_evidence.extend(checkpoint.get('rowless_anchor_snapshot_evidence', []))
+        with partial_path.open('r', encoding='utf-8') as partial:
+            for line_number, line in enumerate(partial, start=1):
+                if not line.strip():
+                    continue
+                try:
+                    consume_record(json.loads(line))
+                except Exception as exc:
+                    raise ValueError(f'{partial_path}:{line_number}: invalid resume row') from exc
+        print(
+            f'[Step 7E] resuming at Keyframe {start_index + 1}/{len(keyframes)} '
+            f'with {row_count} committed rows',
+            flush=True,
+        )
+    elif partial_path.exists():
+        raise ValueError('partial occlusion output exists without a checkpoint; remove it explicitly')
+
+    mode = 'a' if start_index else 'w'
+    current_clip_id: str | None = None
+    reader: DrivingClipReader | None = None
+    with partial_path.open(mode, encoding='utf-8') as output:
+        for zero_index in range(start_index, len(keyframes)):
+            keyframe = keyframes[zero_index]
+            clip_id = str(keyframe['clip_id'])
+            if clip_id != current_clip_id:
+                current_clip_id = clip_id
+                reader = DrivingClipReader(DATASET_RAW_ROOT / clip_id)
+            assert reader is not None
+            inputs = build_anchor_inputs(keyframe=keyframe, reader=reader)
+            anchor_id = str(keyframe['anchor_id'])
+            if inputs:
+                for item in inputs:
+                    record = _base_record(
+                        keyframe=item.keyframe,
+                        context=item.context,
+                        is_static=item.is_static,
+                    )
+                    consume_record(record)
+                    output.write(json.dumps(record, ensure_ascii=False, separators=(',', ':')) + '\n')
+            else:
+                rowless_evidence.append({
+                    'anchor_id': anchor_id,
+                    'clip_id': clip_id,
+                    'anchor_ns': int(keyframe['anchor_ns']),
+                    'reason': 'exact_snapshot_empty_actor_list',
+                    'actor_count': 0,
+                    'detail': None,
+                })
+            output.flush()
+            os.fsync(output.fileno())
+            checkpoint = checkpoint_payload(zero_index + 1, output.tell())
+            checkpoint_tmp = checkpoint_path.with_suffix(checkpoint_path.suffix + '.tmp')
+            checkpoint_tmp.write_text(
+                json.dumps(checkpoint, ensure_ascii=False, separators=(',', ':')) + '\n',
+                encoding='utf-8',
+            )
+            os.replace(checkpoint_tmp, checkpoint_path)
+            del inputs
+            if (zero_index + 1) % 10 == 0:
+                gc.collect()
+                elapsed = time.monotonic() - started
+                completed = zero_index + 1
+                rate = max(0, completed - start_index) / elapsed if elapsed else 0.0
+                eta = (len(keyframes) - completed) / rate if rate else 0.0
+                print(
+                    f'[Step 7E] {completed}/{len(keyframes)} | rows {row_count} | '
+                    f'elapsed {_duration(elapsed)} | rate {rate:.2f}/s | ETA {_duration(eta)}',
+                    flush=True,
+                )
+
+    if len(anchors_with_rows) + len(rowless_evidence) != len(keyframes):
+        raise ValueError('source Anchor coverage counts do not close')
+    rowless_reasons = Counter(str(item['reason']) for item in rowless_evidence)
+    output_sha256 = hashlib.sha256()
+    with partial_path.open('rb') as partial:
+        for chunk in iter(lambda: partial.read(1024 * 1024), b''):
+            output_sha256.update(chunk)
+
+    summary = {
+        'schema_version': SCHEMA_VERSION,
+        'description': 'Threshold-free Step 7E geometric and Actor-to-Actor occlusion evidence with missing-surface projection context. No final visibility labels.',
+        'row_count': row_count,
+        'anchor_count': len(anchors_with_rows),
+        'evidence_status_counts': dict(sorted(status_counts.items())),
+        'rows_by_actor_class': dict(sorted(class_counts.items())),
+        'missing_surface_projection_context_count': sum(projection_status_counts.values()),
+        'missing_surface_projection_context_status_counts': dict(sorted(projection_status_counts.items())),
+        'missing_surface_projection_context_camera_counts': dict(sorted(projection_camera_counts.items())),
+        'actors_with_missing_surface_projection_context_by_evidence_status': dict(sorted(actors_with_projection_by_status.items())),
+        'missing_surface_projection_context_parent_evidence_status_counts': dict(sorted(projection_parent_status_counts.items())),
+        'missing_surface_projection_context_count_per_actor_histogram': {str(key): value for key, value in sorted(per_actor.items())},
+        'actor_to_actor_occlusion_evaluated_count': actor_to_actor_evaluated_count,
+        'static_occlusion_evaluated_count': static_occlusion_evaluated_count,
+        'duplicate_key_count': 0,
+        'output_sha256': output_sha256.hexdigest(),
+        'source_keyframe_count': len(keyframes),
+        'anchor_with_actor_rows_count': len(anchors_with_rows),
+        'anchor_without_actor_rows_count': len(rowless_evidence),
+        'anchor_without_actor_rows': sorted(str(item['anchor_id']) for item in rowless_evidence),
+        'rowless_anchor_reason_counts': dict(sorted(rowless_reasons.items())),
+        'rowless_anchor_snapshot_evidence': rowless_evidence,
+        'keyframe_contract': str(keyframe_contract_path),
+        'keyframe_count': int(contract['validated_keyframe_count']),
+        'keyframe_sha256': str(contract['validated_keyframe_sha256']),
+        'keyframe_contract_kind': str(contract['validated_contract_kind']),
+        'export_mode': 'streaming_checkpoint_resume',
+    }
+    summary_tmp = summary_path.with_suffix(summary_path.suffix + '.tmp')
+    summary_tmp.write_text(
+        json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n',
+        encoding='utf-8',
+    )
+    os.replace(partial_path, output_path)
+    os.replace(summary_tmp, summary_path)
+    checkpoint_path.unlink(missing_ok=True)
     print('Evidence rows:', summary['row_count'])
     print('Evidence SHA-256:', summary['output_sha256'])
-    print('PASS: latest Step 7E v02 evidence exported.')
+    print('PASS: streaming Step 7E v02 evidence exported atomically.')
     return summary
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument('--keyframes', type=Path, default=KEYFRAME_PATH)

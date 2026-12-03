@@ -166,13 +166,24 @@ def run_internal(stage: PipelineStage, data_root: Path, outcome_root: Path) -> N
     raise RuntimeError(f"unknown internal stage: {stage.name}")
 
 
-def command_for(stage: PipelineStage, force: bool) -> tuple[str, ...] | None:
+def command_for(
+    stage: PipelineStage,
+    force: bool,
+    *,
+    step7_from_stage: str | None = None,
+    step7_to_stage: str | None = None,
+) -> tuple[str, ...] | None:
     if stage.command is None:
         return None
+    command = stage.command
+    if stage.step == 7:
+        if step7_from_stage is not None:
+            command = command + ("--from-stage", step7_from_stage)
+        if step7_to_stage is not None:
+            command = command + ("--to-stage", step7_to_stage)
     if force and stage.force_supported:
-        return stage.command + stage.force_extra
-    return stage.command
-
+        command = command + stage.force_extra
+    return command
 
 def validate_outputs(stage: PipelineStage, outcome_root: Path) -> None:
     missing = [str(outcome_root / rel) for rel in stage.outputs if not (outcome_root / rel).is_file()]
@@ -209,6 +220,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--from-step", type=int, choices=range(0, 13), default=0, metavar="N")
     parser.add_argument("--to-step", type=int, choices=range(0, 13), default=12, metavar="N")
+    step7_stage_names = (
+        "projection_evidence", "occlusion", "observability_policy", "history",
+        "road_context", "actor_roles", "scene_features", "scene_facts",
+    )
+    parser.add_argument(
+        "--step7-from-stage", choices=step7_stage_names, metavar="STAGE",
+        help="When Step 7 is selected, start its unified build from this stage, inclusive.",
+    )
+    parser.add_argument(
+        "--step7-to-stage", choices=step7_stage_names, metavar="STAGE",
+        help="When Step 7 is selected, stop its unified build after this stage, inclusive.",
+    )
     parser.add_argument(
         "--require-human-review", action="store_true",
         help="Make Step 12 require completed, fresh human reviews for formal delivery.",
@@ -230,6 +253,21 @@ def main(argv: Sequence[str] | None = None) -> int:
         build_parser().error(str(error))
     if not selected:
         build_parser().error("no stages selected")
+    if args.step7_from_stage is not None or args.step7_to_stage is not None:
+        if not any(stage.step == 7 for stage in selected):
+            build_parser().error(
+                "Step 7 stage-range options require the selected pipeline range to include Step 7"
+            )
+        step7_stage_names = (
+            "projection_evidence", "occlusion", "observability_policy", "history",
+            "road_context", "actor_roles", "scene_features", "scene_facts",
+        )
+        start = 0 if args.step7_from_stage is None else step7_stage_names.index(args.step7_from_stage)
+        end = len(step7_stage_names) - 1 if args.step7_to_stage is None else step7_stage_names.index(args.step7_to_stage)
+        if start > end:
+            build_parser().error(
+                "--step7-from-stage must not occur after --step7-to-stage"
+            )
 
     data_root, outcome_root = resolve_roots(args.dataset_root, args.outcome_root)
     child_environment = pipeline_environment(data_root, outcome_root)
@@ -244,11 +282,18 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"Force: {args.force}")
     print(f"Dry run: {args.dry_run}")
     print(f"Require human review: {args.require_human_review}")
+    print(f"Step 7 from stage: {args.step7_from_stage}")
+    print(f"Step 7 to stage: {args.step7_to_stage}")
     started = time.monotonic()
     timings: list[tuple[str, float]] = []
 
     for position, stage in enumerate(selected, 1):
-        command = command_for(stage, args.force)
+        command = command_for(
+            stage,
+            args.force,
+            step7_from_stage=args.step7_from_stage,
+            step7_to_stage=args.step7_to_stage,
+        )
         if command is not None and stage.name == "final_audit" and args.require_human_review:
             command = command + ("--require-human-review",)
         print("\n" + "=" * 88)

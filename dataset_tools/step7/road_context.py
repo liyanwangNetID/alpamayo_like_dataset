@@ -127,8 +127,18 @@ def match_point_to_road(*, context: RoadFeatureMapContext, point: Point2D, yaw_r
     nearest = None
     for wait_id in available:
         item = context.wait_lines_by_id[wait_id]
-        projection = project_point_to_polyline(point, _wait_line_points(item))
-        key = (projection.distance_m, wait_id)
+        wait_points = _wait_line_points(item)
+        wait_midpoint = Point2D(
+            sum(value.x for value in wait_points) / len(wait_points),
+            sum(value.y for value in wait_points) / len(wait_points),
+        )
+        wait_on_lane = project_point_to_polyline(wait_midpoint, lane.centerline)
+        directed_distance = wait_on_lane.arc_length_m - candidate.projection.arc_length_m
+        # Reject a stop/wait line that has already been passed on this lane.
+        if directed_distance < -0.5:
+            continue
+        geometric_distance = project_point_to_polyline(point, wait_points).distance_m
+        key = (max(0.0, directed_distance), geometric_distance, wait_id)
         if nearest is None or key < nearest[0]:
             nearest = (key, item)
     evidence = []

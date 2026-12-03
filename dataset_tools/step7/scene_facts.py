@@ -15,7 +15,7 @@ SCENE_FACT_FORMAT_VERSION = '0.1-draft'
 OBSERVABILITY_FORMAT_VERSION = '0.1-draft'
 FEATURE_FORMAT_VERSION = '0.1-draft'
 GENERATOR_VERSION = '0.1.0'
-RULE_VERSION = 'scene_fact_rules_v0.1-draft'
+RULE_VERSION = 'scene_fact_rules_current'
 CAMERA_NAMES = ('front_wide', 'front_tele', 'cross_left', 'cross_right')
 ROAD_CONTEXT_TYPES = frozenset({'lane_following', 'intersection_approach', 'intersection', 'unknown'})
 PROXIMITY_STATUSES = frozenset({'at', 'near', 'approaching', 'far', 'none', 'unknown'})
@@ -181,12 +181,16 @@ def classify_road_context(ego_road: Mapping[str, Any]) -> dict[str, Any]:
             context_type = 'intersection_approach'
             proximity = 'approaching'
         elif bool(ego_road['has_intersection_evidence']):
+            # Topology-only evidence is accepted only at the forward lane end.
+            # This prevents a passed or unrelated junction from reappearing as
+            # intersection_approach solely because it remains geometrically near.
             if remaining is not None and remaining <= INTERSECTION_LANE_END_AT_MAX_M:
                 context_type = 'intersection'
                 proximity = 'at'
             else:
-                context_type = 'intersection_approach'
-                proximity = 'near'
+                context_type = 'lane_following'
+                proximity = 'none'
+                evidence.append('intersection_evidence_not_forward_reachable')
         else:
             context_type = 'lane_following'
             proximity = 'none'

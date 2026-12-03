@@ -19,6 +19,7 @@ MAXIMUM_SIDE_FORWARD_HORIZON_M = 120.0
 MINIMUM_REAR_HORIZON_M = 15.0
 MAXIMUM_REAR_HORIZON_M = 50.0
 LEAD_LATERAL_LIMIT_M = 2.5
+LEAD_ALLOWED_LANE_RELATIONS = frozenset({'same', 'successor', 'natural_continuation'})
 SIDE_LATERAL_DEADBAND_M = 0.5
 NEARBY_LATERAL_LIMIT_M = 12.0
 MAXIMUM_PERSON_SIDE_FORWARD_HORIZON_M = 30.0
@@ -148,10 +149,18 @@ def select_actor_roles(*, candidates, reference_ego_speed_mps=None):
             continue
         lateral, distance = abs(y), float(geometry["planar_distance_m"])
         relation = str(candidate.road["ego_lane_relation"])
-        if 0.5 < x <= forward and lateral <= LEAD_LATERAL_LIMIT_M:
+        lane_match_status = str(candidate.road["lane_match_status"])
+        direction_relation = str(candidate.road.get("lane_direction_relation", "unknown"))
+        lead_semantics_valid = (
+            x > 0.0
+            and relation in LEAD_ALLOWED_LANE_RELATIONS
+            and lane_match_status == "matched"
+            and direction_relation == "same_direction"
+        )
+        if lead_semantics_valid and 0.5 < x <= forward and lateral <= LEAD_LATERAL_LIMIT_M:
             closing = max(0.0, -float(geometry["relative_longitudinal_speed_mps"]))
             ttc = x / closing if closing > 1e-6 else float("inf")
-            relation_priority = {"same": 0, "successor": 1, "predecessor": 1, "unknown": 2, "left_adjacent": 3, "right_adjacent": 3, "unrelated": 4}.get(relation, 5)
+            relation_priority = {"same": 0, "natural_continuation": 1, "successor": 2}.get(relation, 3)
             ranked["lead_actors"].append((x, lateral, relation_priority, ttc, distance, candidate.track_id, candidate))
         elif -rear <= x <= _side_forward_limit(candidate, side_forward) and SIDE_LATERAL_DEADBAND_M < y <= NEARBY_LATERAL_LIMIT_M:
             ranked["left_nearby_actors"].append((_side_priority(candidate), abs(x), lateral, distance, candidate.track_id, candidate))

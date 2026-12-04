@@ -182,6 +182,84 @@ def compute_ego_and_actor_road_features(*, context: RoadFeatureMapContext, ego_p
         rows.append((track_id, label, match, relation, direction_relation))
     return (ego, tuple(sorted(rows, key=lambda item: item[0])))
 
+
+
+ROAD_CURVATURE_TYPES = frozenset({"straight", "left_curve", "right_curve", "unknown"})
+ROAD_GEOMETRY_LOOKAHEAD_MIN_M = 15.0
+ROAD_GEOMETRY_LOOKAHEAD_MAX_M = 40.0
+ROAD_GEOMETRY_LOOKAHEAD_TIME_S = 3.0
+ROAD_CURVATURE_STRAIGHT_MAX_RAD = math.radians(8.0)
+ROAD_CURVATURE_CURVE_MIN_RAD = math.radians(12.0)
+ROAD_GEOMETRY_MIN_EVALUATED_DISTANCE_M = 12.0
+
+
+def _road_geometry_unknown(reason: str, lookahead_m: float | None = None):
+    return {
+        "road_curvature": {
+            "type": "unknown", "signed_heading_change_deg": None,
+            "absolute_heading_change_deg": None, "lookahead_m": lookahead_m,
+            "evaluated_distance_m": 0.0, "quality_status": "unknown",
+            "reasons": [reason],
+        },
+    }
+
+
+def _corridor_heading_metrics(points):
+    if len(points) < 2:
+        return 0.0, 0.0
+    headings=[]
+    for first, second in zip(points, points[1:]):
+        dx,dy=second.x-first.x,second.y-first.y
+        if math.hypot(dx,dy)>1e-9:
+            headings.append(math.atan2(dy,dx))
+    if not headings:
+        return 0.0,0.0
+    signed=0.0; absolute=0.0; previous=headings[0]
+    for heading in headings[1:]:
+        change=normalize_angle(heading-previous)
+        signed+=change; absolute+=abs(change); previous=heading
+    return signed,absolute
+
+
+
+def classify_road_geometry(*, context, ego_match, ego_speed_mps: float):
+    """Classify map-only road curvature for every matched Ego lane.
+
+    This is independent of intersection type. At branches it follows the map-only
+    natural continuation. Unreliable branch selection produces unknown rather than
+    guessing a curvature class.
+    """
+    if ego_match.status != "matched" or ego_match.lane_id is None or ego_match.centerline_arc_length_m is None:
+        return _road_geometry_unknown("ego_lane_unmatched")
+    lookahead=max(ROAD_GEOMETRY_LOOKAHEAD_MIN_M,min(ROAD_GEOMETRY_LOOKAHEAD_MAX_M,max(0.0,float(ego_speed_mps))*ROAD_GEOMETRY_LOOKAHEAD_TIME_S))
+    try:
+        from step4.natural_lane_corridor import build_natural_lane_corridor
+        corridor=build_natural_lane_corridor(
+            context.vector_map, str(ego_match.lane_id),
+            lookahead_distance_m=lookahead,
+            start_arc_length_m=float(ego_match.centerline_arc_length_m),
+        )
+    except (KeyError, ValueError) as error:
+        return _road_geometry_unknown(f"natural_corridor_unavailable:{type(error).__name__}",lookahead)
+    evaluated=float(corridor.total_distance_m)
+    unreliable=[d for d in corridor.branch_decisions if d.reliability_status != "reliable"]
+    if evaluated < ROAD_GEOMETRY_MIN_EVALUATED_DISTANCE_M:
+        curve={"type":"unknown","signed_heading_change_deg":None,"absolute_heading_change_deg":None,"lookahead_m":lookahead,"evaluated_distance_m":evaluated,"quality_status":"unknown","reasons":["insufficient_corridor_distance"]}
+    elif unreliable:
+        curve={"type":"unknown","signed_heading_change_deg":None,"absolute_heading_change_deg":None,"lookahead_m":lookahead,"evaluated_distance_m":evaluated,"quality_status":"unknown","reasons":["natural_corridor_branch_unreliable"]}
+    else:
+        signed,absolute=_corridor_heading_metrics(corridor.points)
+        magnitude=abs(signed)
+        if magnitude <= ROAD_CURVATURE_STRAIGHT_MAX_RAD:
+            kind="straight"
+        elif magnitude >= ROAD_CURVATURE_CURVE_MIN_RAD:
+            kind="left_curve" if signed>0 else "right_curve"
+        else:
+            kind="unknown"
+        curve={"type":kind,"signed_heading_change_deg":math.degrees(signed),"absolute_heading_change_deg":math.degrees(absolute),"lookahead_m":lookahead,"evaluated_distance_m":evaluated,"quality_status":"usable" if kind!="unknown" else "unknown","reasons":[] if kind!="unknown" else ["curvature_threshold_ambiguity"]}
+    return {"road_curvature": curve}
+
+
 def summarize_road_feature_rows(*, keyframes, actor_rows, ego_rows):
     anchors = [str(x['anchor_id']) for x in keyframes]
     if len(anchors) != len(set(anchors)):

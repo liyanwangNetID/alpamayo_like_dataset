@@ -19,6 +19,10 @@ MAXIMUM_SIDE_FORWARD_HORIZON_M = 120.0
 MINIMUM_REAR_HORIZON_M = 15.0
 MAXIMUM_REAR_HORIZON_M = 50.0
 LEAD_LATERAL_LIMIT_M = 2.5
+# Conservative geometry fallback for broken/incomplete lane topology.
+# This is intentionally narrower than the normal lead gate so adjacent-lane
+# actors (typically about one lane width away) remain side actors.
+UNRELATED_LEAD_FALLBACK_LATERAL_LIMIT_M = 1.8
 LEAD_ALLOWED_LANE_RELATIONS = frozenset({'same', 'successor', 'natural_continuation'})
 SIDE_LATERAL_DEADBAND_M = 0.5
 NEARBY_LATERAL_LIMIT_M = 12.0
@@ -151,13 +155,44 @@ def select_actor_roles(*, candidates, reference_ego_speed_mps=None):
         relation = str(candidate.road["ego_lane_relation"])
         lane_match_status = str(candidate.road["lane_match_status"])
         direction_relation = str(candidate.road.get("lane_direction_relation", "unknown"))
+        explicit_lead_relation = relation in LEAD_ALLOWED_LANE_RELATIONS
+        # Map lane successor relations are known to be incomplete.  Permit a
+        # deliberately narrow ego-frame fallback only when the actor is matched,
+        # ahead, and travelling in the same direction.  The 1.8 m gate is well
+        # inside a normal adjacent-lane centre offset, so left/right traffic is
+        # not promoted merely because topology says "unrelated".
+        historical_speed = candidate.history.get("mean_actor_speed_mps")
+        centerline_distance = candidate.road.get("centerline_distance_m")
+        fallback_motion_valid = (
+            float(geometry["actor_speed_mps"]) > 1.0
+            and historical_speed is not None
+            and float(historical_speed) > NEAR_STATIONARY_SPEED_MPS
+        )
+        fallback_road_position_valid = (
+            candidate.road.get("inside_lane_polygon") is True
+            or (
+                centerline_distance is not None
+                and float(centerline_distance) <= 1.0
+            )
+        )
+        unrelated_geometric_fallback = (
+            relation == "unrelated"
+            and lateral <= UNRELATED_LEAD_FALLBACK_LATERAL_LIMIT_M
+            and fallback_motion_valid
+            and fallback_road_position_valid
+        )
         lead_semantics_valid = (
             x > 0.0
-            and relation in LEAD_ALLOWED_LANE_RELATIONS
             and lane_match_status == "matched"
             and direction_relation == "same_direction"
+            and (explicit_lead_relation or unrelated_geometric_fallback)
         )
-        if lead_semantics_valid and 0.5 < x <= forward and lateral <= LEAD_LATERAL_LIMIT_M:
+        lead_lateral_limit = (
+            LEAD_LATERAL_LIMIT_M
+            if explicit_lead_relation
+            else UNRELATED_LEAD_FALLBACK_LATERAL_LIMIT_M
+        )
+        if lead_semantics_valid and 0.5 < x <= forward and lateral <= lead_lateral_limit:
             closing = max(0.0, -float(geometry["relative_longitudinal_speed_mps"]))
             ttc = x / closing if closing > 1e-6 else float("inf")
             relation_priority = {"same": 0, "natural_continuation": 1, "successor": 2}.get(relation, 3)

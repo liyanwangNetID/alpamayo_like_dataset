@@ -51,7 +51,7 @@ def duration_text(seconds: float) -> str:
 
 
 def structured_causality_schema() -> dict[str, Any]:
-    quality = {"type": "string", "enum": ["usable", "partial", "unknown"]}
+    quality = {"type": "string", "enum": ["usable", "partial", "unknown", "excluded"]}
     source_quality = {"type": "string", "enum": ["usable", "unknown"]}
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -75,14 +75,15 @@ def structured_causality_schema() -> dict[str, Any]:
                 "type": "object", "additionalProperties": False,
                 "required": ["nodes", "links"],
                 "properties": {
-                    "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}, "minItems": 3},
+                    "nodes": {"type": "array", "items": {"$ref": "#/$defs/node"}, "minItems": 5},
                     "links": {"type": "array", "items": {"$ref": "#/$defs/link"}, "minItems": 1},
                 },
             },
             "evidence_refs": {
                 "type": "object", "additionalProperties": False,
-                "required": ["navigation_anchor_id", "scene_fact_anchor_id", "meta_action_anchor_id"],
+                "required": ["keyframe_anchor_id", "navigation_anchor_id", "scene_fact_anchor_id", "meta_action_anchor_id"],
                 "properties": {
+                    "keyframe_anchor_id": {"type": "string", "minLength": 1},
                     "navigation_anchor_id": {"type": "string", "minLength": 1},
                     "scene_fact_anchor_id": {"type": "string", "minLength": 1},
                     "meta_action_anchor_id": {"type": "string", "minLength": 1},
@@ -90,9 +91,10 @@ def structured_causality_schema() -> dict[str, Any]:
             },
             "quality": {
                 "type": "object", "additionalProperties": False,
-                "required": ["status", "source_quality", "reasons"],
+                "required": ["status", "training_eligible", "source_quality", "reasons"],
                 "properties": {
                     "status": quality,
+                    "training_eligible": {"type": "boolean"},
                     "source_quality": {
                         "type": "object", "additionalProperties": False,
                         "required": ["navigation", "scene_facts", "meta_action"],
@@ -121,7 +123,7 @@ def structured_causality_schema() -> dict[str, Any]:
                 "required": ["node_id", "node_type", "value", "source_ref"],
                 "properties": {
                     "node_id": {"type": "string", "minLength": 1},
-                    "node_type": {"type": "string", "enum": ["navigation_intent", "longitudinal_decision", "lateral_decision", "actor_state", "road_context"]},
+                    "node_type": {"type": "string", "enum": ["keyframe_context", "navigation_intent", "longitudinal_decision", "lateral_decision", "actor_state", "road_context"]},
                     "value": {"type": "object"},
                     "source_ref": {"type": "string", "minLength": 1},
                 },
@@ -133,10 +135,10 @@ def structured_causality_schema() -> dict[str, Any]:
                     "link_id": {"type": "string", "pattern": "^link_[0-9]{3}$"},
                     "source_node_id": {"type": "string", "minLength": 1},
                     "target_node_id": {"type": "string", "minLength": 1},
-                    "relation": {"type": "string", "enum": ["aligns_with", "stage_consistent", "supports", "insufficient_evidence"]},
-                    "confidence": {"type": "string", "enum": ["supported", "weak", "unknown"]},
+                    "relation": {"type": "string", "enum": ["relevant_to"]},
+                    "confidence": {"type": "string", "enum": ["defined"]},
                     "rule_id": {"type": "string", "minLength": 1},
-                    "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "uniqueItems": True},
+                    "reasons": {"type": "array", "items": {"type": "string", "minLength": 1}, "uniqueItems": True},
                 },
             },
         },
@@ -160,13 +162,8 @@ def validate_record_invariants(record: Mapping[str, Any]) -> None:
     for link in links:
         if link["source_node_id"] not in available or link["target_node_id"] not in available:
             raise ValueError(f"dangling link for {anchor_id}: {link['link_id']}")
-    used = {link["source_node_id"] for link in links} | {link["target_node_id"] for link in links}
-    actor_nodes = {node["node_id"] for node in nodes if node["node_type"] == "actor_state"}
-    if actor_nodes - used:
-        raise ValueError(f"unlinked Actor nodes for {anchor_id}: {sorted(actor_nodes - used)}")
-    road_nodes = {node["node_id"] for node in nodes if node["node_type"] == "road_context"}
-    if road_nodes - used:
-        raise ValueError(f"unlinked Road Context nodes for {anchor_id}: {sorted(road_nodes - used)}")
+    # Context facts may remain unlinked. A fact's presence and a supported
+    # causal relation are intentionally separate layers.
 
 
 def summarize(records: Iterable[Mapping[str, Any]]) -> dict[str, Any]:

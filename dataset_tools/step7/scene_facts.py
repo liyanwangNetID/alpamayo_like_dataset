@@ -18,6 +18,7 @@ GENERATOR_VERSION = '0.1.0'
 RULE_VERSION = 'scene_fact_rules_current'
 CAMERA_NAMES = ('front_wide', 'front_tele', 'cross_left', 'cross_right')
 ROAD_CONTEXT_TYPES = frozenset({'lane_following', 'intersection_approach', 'intersection', 'unknown'})
+ROAD_CURVATURE_TYPES = frozenset({'straight', 'left_curve', 'right_curve', 'unknown'})
 PROXIMITY_STATUSES = frozenset({'at', 'near', 'approaching', 'far', 'none', 'unknown'})
 FINAL_PRESENCE_STATUSES = frozenset({'present', 'not_present', 'unknown'})
 OBSERVABILITY_STATUSES = frozenset({'candidate_visible', 'partially_occluded', 'heavily_occluded', 'not_visible', 'unknown'})
@@ -167,7 +168,7 @@ INTERSECTION_LANE_END_AT_MAX_M = 3.0
 def classify_road_context(ego_road: Mapping[str, Any]) -> dict[str, Any]:
     """Classify current road context from current Ego map evidence only."""
     if ego_road['lane_match_status'] != 'matched':
-        result = {'type': 'unknown', 'proximity_status': 'unknown', 'lane_id': None, 'nearest_wait_line_distance_m': None, 'evidence': ['ego_lane_unmatched']}
+        result = {'type': 'unknown', 'proximity_status': 'unknown', 'lane_id': None, 'nearest_wait_line_distance_m': None, 'evidence': ['ego_lane_unmatched'], 'road_curvature': ego_road.get('road_curvature', {'type':'unknown','signed_heading_change_deg':None,'absolute_heading_change_deg':None,'lookahead_m':None,'evaluated_distance_m':0.0,'quality_status':'unknown','reasons':['ego_lane_unmatched']})}
     else:
         wait_distance = ego_road['nearest_wait_line_distance_m']
         evidence = list(ego_road['intersection_evidence'])
@@ -194,7 +195,7 @@ def classify_road_context(ego_road: Mapping[str, Any]) -> dict[str, Any]:
         else:
             context_type = 'lane_following'
             proximity = 'none'
-        result = {'type': context_type, 'proximity_status': proximity, 'lane_id': ego_road['lane_id'], 'nearest_wait_line_distance_m': wait_distance, 'lane_remaining_distance_m': remaining, 'evidence': evidence}
+        result = {'type': context_type, 'proximity_status': proximity, 'lane_id': ego_road['lane_id'], 'nearest_wait_line_distance_m': wait_distance, 'lane_remaining_distance_m': remaining, 'evidence': evidence, 'road_curvature': ego_road.get('road_curvature', {'type':'unknown','signed_heading_change_deg':None,'absolute_heading_change_deg':None,'lookahead_m':None,'evaluated_distance_m':0.0,'quality_status':'unknown','reasons':['road_geometry_missing']})}
     if result['type'] not in ROAD_CONTEXT_TYPES:
         raise RuntimeError('unexpected road-context type')
     return result
@@ -273,7 +274,7 @@ def final_road_context(feature):
         reasons.append("ego_road_context_unknown")
     if road.get("nearest_wait_line_distance_m") is not None:
         reasons.append("wait_line_type_not_propagated_to_feature_layer")
-    return {"type": context_type, "intersection_proximity": str(road["proximity_status"]), "stop_line_proximity": stop, "yield_line_proximity": yield_, "quality_status": quality, "reasons": _unique_reasons(reasons)}
+    return {"type": context_type, "intersection_proximity": str(road["proximity_status"]), "stop_line_proximity": stop, "yield_line_proximity": yield_, "road_curvature": dict(road["road_curvature"]), "quality_status": quality, "reasons": _unique_reasons(reasons)}
 
 
 ACTOR_LIST_KEYS = ("lead_actors", "left_nearby_actors", "right_nearby_actors")
@@ -410,14 +411,16 @@ def scene_fact_schema():
             "relativeSpeed": {"type": "string", "enum": sorted(RELATIVE_SPEED_CATEGORIES)},
             "laneDirectionRelation": {"type": "string", "enum": sorted(LANE_DIRECTION_RELATIONS)},
             "qualityStatus": {"type": "string", "enum": sorted(QUALITY_STATUSES)},
+            "roadCurvature": {"type":"object","additionalProperties":False,"required":["type","signed_heading_change_deg","absolute_heading_change_deg","lookahead_m","evaluated_distance_m","quality_status","reasons"],"properties":{"type":{"type":"string","enum":sorted(ROAD_CURVATURE_TYPES)},"signed_heading_change_deg":{"type":["number","null"]},"absolute_heading_change_deg":{"type":["number","null"],"minimum":0},"lookahead_m":{"type":["number","null"],"minimum":0},"evaluated_distance_m":{"type":"number","minimum":0},"quality_status":{"$ref":"#/$defs/qualityStatus"},"reasons":reasons}},
             "roadContext": {
                 "type": "object", "additionalProperties": False,
-                "required": ["type", "intersection_proximity", "stop_line_proximity", "yield_line_proximity", "quality_status", "reasons"],
+                "required": ["type", "intersection_proximity", "stop_line_proximity", "yield_line_proximity", "road_curvature", "quality_status", "reasons"],
                 "properties": {
                     "type": {"type": "string", "enum": sorted(ROAD_CONTEXT_TYPES)},
                     "intersection_proximity": {"$ref": "#/$defs/proximityStatus"},
                     "stop_line_proximity": {"$ref": "#/$defs/proximityStatus"},
                     "yield_line_proximity": {"$ref": "#/$defs/proximityStatus"},
+                    "road_curvature": {"$ref": "#/$defs/roadCurvature"},
                     "quality_status": {"$ref": "#/$defs/qualityStatus"},
                     "reasons": reasons,
                 },

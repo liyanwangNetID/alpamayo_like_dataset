@@ -67,21 +67,38 @@ def render(g,clip,ki,kn,row,anchor):
     for n,x,y in LAY:
         with Image.open(g.matches[n].value.image_path) as src:q=fit(src)
         im.paste(q,(x,y));d.rectangle((x,y,x+670,y+34),fill='black');d.text((x+12,y+5),pretty(n),font=font(18,True),fill='white')
-    d.rectangle((PX,0,W,TY),fill=C['panel']);nodes=node_map(row);links=row['structured_coc'].get('links',[]);nav=value(next((n for n in nodes.values() if n.get('node_type')=='navigation_intent'),{}));lat=value(next((n for n in nodes.values() if n.get('node_type')=='lateral_decision'),{}));lon=value(next((n for n in nodes.values() if n.get('node_type')=='longitudinal_decision'),{}));road=value(next((n for n in nodes.values() if n.get('node_type')=='road_context'),{}));actor=value(next((n for n in nodes.values() if n.get('node_type')=='actor_state'),{}))
-    d.text((PX+24,18),'STEP 8 · STRUCTURED CoC',font=font(21,True),fill=C['muted']);d.text((PX+24,52),f'{clip} · KEYFRAME {ki}/{kn}',font=font(23,True),fill=C['text']);d.rounded_rectangle((PX+24,92,W-24,154),radius=10,fill='#172554');d.text((PX+40,108),f'QUALITY  {pretty((row.get("quality") or {}).get("status"))}',font=font(19,True),fill='white')
-    # Nodes
-    y=174;d.text((PX+24,y),'STRUCTURED NODES',font=font(15,True),fill=C['muted']);y+=28
-    cards=[('NAVIGATION',pretty(nav.get('action')),C['blue']),('LATERAL ACTION',pretty(lat.get('action')),C['cyan']),('LONGITUDINAL ACTION',pretty(lon.get('action')),C['yellow']),('ROAD CONTEXT',pretty(road.get('type')),C['pink'])]
-    for label,val,color in cards:
-        d.rounded_rectangle((PX+24,y,W-24,y+48),radius=8,fill='#0f1b30',outline=color,width=2);d.text((PX+36,y+7),label,font=font(11,True),fill=C['muted']);d.text((PX+192,y+11),val,font=font(15,True),fill=color);y+=57
-    if actor:
-        ref=actor.get('actor_ref') or {};desc=f"{pretty(actor.get('actor_class'))} · TRACK {ref.get('track_id','?')} · {pretty(actor.get('relative_position'))} · {pretty(actor.get('relative_distance'))}"
-        d.rounded_rectangle((PX+24,y,W-24,y+54),radius=8,fill='#0f1b30',outline=C['green'],width=2);d.text((PX+36,y+7),'ACTOR STATE',font=font(11,True),fill=C['muted']);d.text((PX+36,y+26),desc,font=font(13,True),fill=C['green']);y+=65
-    d.text((PX+24,y),'CAUSAL LINKS',font=font(15,True),fill=C['muted']);y+=27
-    for link in links[:3]:
-        src=nodes.get(link.get('source_node_id'),{});tgt=nodes.get(link.get('target_node_id'),{});src_name=pretty(src.get('node_type'));tgt_name=pretty(tgt.get('node_type'));relation=pretty(link.get('relation'));confidence=pretty(link.get('confidence'));color=C['green'] if link.get('confidence')=='supported' else C['yellow']
-        d.rounded_rectangle((PX+24,y,W-24,y+75),radius=8,fill='#08111f',outline=color,width=2);d.text((PX+36,y+8),f'{src_name}  →  {tgt_name}',font=font(13,True),fill=C['text']);d.text((PX+36,y+30),f'{relation} · {confidence}',font=font(13,True),fill=color);wrap(d,pretty(link.get('rule_id')),(PX+36,y+51),54,font(9),C['muted']);y+=84
-    d.rectangle((0,TY,W,H),fill='#08101d');d.text((28,930),f'TIME FROM KEYFRAME  {rel:+.2f} s',font=font(25,True),fill=C['yellow'] if at else C['text']);d.text((28,982),'Formal Step 8 nodes and links are frozen at the highlighted keyframe.',font=font(18),fill=C['muted'])
+    d.rectangle((PX,0,W,TY),fill=C['panel']);nodes=node_map(row);links=row['structured_coc'].get('links',[])
+    quality=pretty((row.get('quality') or {}).get('status'));eligible=(row.get('quality') or {}).get('training_eligible',False)
+    d.text((PX+24,14),'STEP 8 · PREDEFINED DECISION CONTEXT',font=font(19,True),fill=C['muted']);d.text((PX+24,44),f'{clip} · KEYFRAME {ki}/{kn}',font=font(21,True),fill=C['text'])
+    qc=C['green'] if eligible else '#ef4444';d.rounded_rectangle((PX+24,76,W-24,128),radius=10,fill='#172554');d.text((PX+40,91),f'QUALITY {quality} · TRAINING {"ELIGIBLE" if eligible else "EXCLUDED"}',font=font(16,True),fill=qc)
+
+    def describe(node):
+        kind=node.get('node_type');v=value(node)
+        if kind=='navigation_intent':return f"NAVIGATION · {pretty(v.get('action'))}"
+        if kind=='road_context':return f"ROAD · {pretty(v.get('type'))} · {pretty(v.get('intersection_proximity'))}"
+        if kind=='actor_state':
+            ref=v.get('actor_ref') or {};role=pretty(ref.get('scene_role'))
+            return f"{role} · {pretty(v.get('actor_class'))} T{ref.get('track_id','?')} · {pretty(v.get('relative_distance'))} · {pretty(v.get('distance_trend'))}"
+        return pretty(kind)
+    def context_nodes(target):
+        ids=[]
+        for link in links:
+            if link.get('target_node_id')==target and link.get('relation')=='relevant_to':ids.append(link.get('source_node_id'))
+        return [nodes[node_id] for node_id in ids if node_id in nodes]
+    def decision_value(node_type):
+        return value(next((node for node in nodes.values() if node.get('node_type')==node_type),{})).get('action')
+    def section(top,title,target,decision_type,color,max_items):
+        bottom=top+356;d.rounded_rectangle((PX+20,top,W-20,bottom),radius=12,fill='#0f1b30',outline=color,width=3)
+        d.text((PX+36,top+14),title,font=font(18,True),fill=color);d.text((PX+36,top+48),'DEFINED RELEVANT CONTEXT',font=font(11,True),fill=C['muted'])
+        items=context_nodes(target);y=top+73
+        if not items:d.text((PX+44,y),'No context nodes assigned',font=font(14),fill=C['muted'])
+        for node in items[:max_items]:
+            d.ellipse((PX+38,y+7,PX+48,y+17),fill=color);wrap(d,describe(node),(PX+58,y),49,font(13,True),C['text'],2);y+=43
+        if len(items)>max_items:d.text((PX+58,y),f'+ {len(items)-max_items} MORE CONTEXT NODES',font=font(11,True),fill=C['muted'])
+        ry=bottom-78;d.line((PX+36,ry-14,W-36,ry-14),fill='#334155',width=2);d.text((PX+36,ry),'RESULT · META-ACTION',font=font(11,True),fill=C['muted']);d.text((PX+36,ry+24),pretty(decision_value(decision_type)),font=font(22,True),fill=color)
+    section(144,'LATERAL','decision_lateral','lateral_decision',C['cyan'],5)
+    section(518,'LONGITUDINAL','decision_longitudinal','longitudinal_decision',C['yellow'],5)
+    d.rectangle((0,TY,W,H),fill='#08101d');d.text((28,930),f'TIME FROM KEYFRAME  {rel:+.2f} s',font=font(25,True),fill=C['yellow'] if at else C['text']);d.text((28,982),'Links indicate predefined relevance, not an inferred causal mechanism.',font=font(18),fill=C['muted'])
     if at:d.rectangle((PX,0,W,TY),outline=C['yellow'],width=7)
     return im
 def main():
@@ -91,10 +108,10 @@ def main():
     if row is None:raise SystemExit('Structured CoC record not found')
     reader=DrivingClipReader(a.raw_data_root/clip);groups=sync(reader,key['anchor_ns'],round(a.before_seconds*1e9),round(a.after_seconds*1e9),round(a.tolerance_ms*1e6))
     if not groups:raise SystemExit('No synchronized camera frames')
-    outdir=a.output_root/clip/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step8_structured_coc_showcase_v01.mp4'
+    outdir=a.output_root/clip/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step8_structured_coc_showcase_v03.mp4'
     with tempfile.TemporaryDirectory(dir=outdir) as td:
         td=Path(td);fs=[]
         for i,g in enumerate(groups):p=td/f'f_{i:06d}.jpg';render(g,clip,a.keyframe_index,len(keys),row,key['anchor_ns']).save(p,quality=94,subsampling=0);fs.append(p)
         near=min(range(len(groups)),key=lambda i:abs(groups[i].target_ns-key['anchor_ns']));cf=td/'f.ffconcat';concat(fs,[g.target_ns for g in groups],cf,near,a.anchor_hold_seconds);subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(cf),'-vf',f'fps={a.output_fps}','-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(out)],check=True)
-    report={'tool_version':'step8_structured_coc_showcase_v01','clip_id':clip,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'structured_causality':row,'resolved_files':{'keyframes':str(kp),'structured_causality':str(cp)},'video':str(out)};(outdir/'step8_structured_coc_showcase_report_v01.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f'[OK] {clip} keyframe {a.keyframe_index}/{len(keys)} -> {out}')
+    report={'tool_version':'step8_structured_coc_showcase_v03','clip_id':clip,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'structured_causality':row,'resolved_files':{'keyframes':str(kp),'structured_causality':str(cp)},'video':str(out)};(outdir/'step8_structured_coc_showcase_report_v01.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f'[OK] {clip} keyframe {a.keyframe_index}/{len(keys)} -> {out}')
 if __name__=='__main__':raise SystemExit(main())

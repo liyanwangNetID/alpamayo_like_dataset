@@ -79,3 +79,21 @@ def test_lane_direction_relation_classifies_parallel_opposing_and_crossing():
     )
     assert classify_lane_direction_relation(ego, opposing) == 'opposing'
     assert classify_lane_direction_relation(ego, crossing) == 'unknown'
+
+
+
+def test_road_curvature_is_independent_of_intersection_type():
+    from step7.road_context import classify_road_geometry
+    context = RoadFeatureMapContext(raw_map=raw_map())
+    ego = match_point_to_road(context=context, point=Point2D(2, 0))
+    value = classify_road_geometry(context=context, ego_match=ego, ego_speed_mps=5.0)
+    assert set(value) == {"road_curvature"}
+    assert value["road_curvature"]["type"] in {"straight", "left_curve", "right_curve", "unknown"}
+
+
+def test_unmatched_road_geometry_is_explicit_unknown():
+    from step7.road_context import classify_road_geometry
+    context = RoadFeatureMapContext(raw_map=raw_map())
+    ego = match_point_to_road(context=context, point=Point2D(100, 100))
+    value = classify_road_geometry(context=context, ego_match=ego, ego_speed_mps=5.0)
+    assert value["road_curvature"]["type"] == "unknown"

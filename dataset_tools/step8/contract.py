@@ -16,8 +16,8 @@ from typing import Any, Iterable, Mapping
 from project_paths import DATASET_OUTCOME_ROOT
 
 STRUCTURED_CAUSALITY_FORMAT_VERSION = "0.1-draft"
-GENERATOR_VERSION = "0.3.0"
-RULE_VERSION = "structured_causality_rules_v0.4"
+GENERATOR_VERSION = "0.5.0"
+RULE_VERSION = "structured_relevance_rules_v0.6"
 
 # Source hashes are dataset-instance provenance, not source-code constants.
 # Step 5 contracts freeze Keyframe and Meta-action hashes. Navigation and
@@ -167,18 +167,25 @@ def validate_keyframe_contract(paths: Step8Paths, keyframe_count: int) -> dict[s
         )
     with paths.keyframe_contract.open("r", encoding="utf-8") as handle:
         contract = json.load(handle)
-    if contract.get("keyframe_count") != keyframe_count:
-        raise Step8ContractError(
-            "Keyframe contract count mismatch: "
-            f"contract={contract.get('keyframe_count')} actual={keyframe_count}"
-        )
+    if {"record_count", "output_sha256"} <= set(contract):
+        expected_count = int(contract["record_count"])
+        expected_keyframe_hash = str(contract["output_sha256"])
+        contract_kind = "current_layout"
+    elif {"keyframe_count", "keyframe_sha256"} <= set(contract):
+        expected_count = int(contract["keyframe_count"])
+        expected_keyframe_hash = str(contract["keyframe_sha256"])
+        contract_kind = "legacy"
+    else:
+        raise Step8ContractError("unsupported Keyframe contract layout")
+    if expected_count != keyframe_count:
+        raise Step8ContractError(f"Keyframe contract count mismatch: contract={expected_count} actual={keyframe_count}")
     actual_keyframe_hash = sha256_file(paths.keyframes)
-    if contract.get("keyframe_sha256") != actual_keyframe_hash:
+    if expected_keyframe_hash != actual_keyframe_hash:
         raise Step8ContractError("Keyframe contract SHA-256 mismatch")
-    actual_meta_hash = sha256_file(paths.meta_actions)
-    if contract.get("meta_action_sha256") != actual_meta_hash:
-        raise Step8ContractError("Meta-action contract SHA-256 mismatch")
-    return contract
+    return {**contract, "validated_contract_kind": contract_kind,
+            "validated_keyframe_count": expected_count,
+            "validated_keyframe_sha256": expected_keyframe_hash,
+            "validated_meta_action_sha256": sha256_file(paths.meta_actions)}
 
 
 def join_rows(

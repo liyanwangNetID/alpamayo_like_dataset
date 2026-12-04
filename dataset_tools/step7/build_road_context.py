@@ -13,6 +13,7 @@ from step7.road_context import summarize_road_feature_rows
 from step7.road_context import (
     RoadFeatureMapContext,
     compute_ego_and_actor_road_features,
+    classify_road_geometry,
 )
 from step7.scene_facts import recorded_ego_pose_and_speed
 
@@ -123,11 +124,14 @@ def main():
                 or actors.stamp_ns != anchor_ns
             ):
                 raise RuntimeError(f"exact current data unavailable: {anchor_id}")
-            ego_pose, _ = recorded_ego_pose_and_speed(ego.message)
+            ego_pose, ego_speed_mps = recorded_ego_pose_and_speed(ego.message)
             ego_match, actor_matches = compute_ego_and_actor_road_features(
                 context=context,
                 ego_pose=ego_pose,
                 actors=actors.message["actors"],
+            )
+            road_geometry = classify_road_geometry(
+                context=context, ego_match=ego_match, ego_speed_mps=ego_speed_mps,
             )
             ego_row = {
                 "schema_version": "step7g-ego-road-features-v01",
@@ -140,6 +144,7 @@ def main():
                     for key, value in ego_match.to_dict().items()
                     if key != "status"
                 },
+                **road_geometry,
             }
             ego_file.write(compact(ego_row))
             ego_rows.append(ego_row)

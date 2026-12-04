@@ -30,7 +30,7 @@ def test_keyframe_contract_accepts_latest_contract(tmp_path):
     value = target.validate_keyframe_contract(contract_path=contract, keyframe_path=keyframes, keyframes=build_rows())
     assert value['keyframe_count'] == 2
 
-@pytest.mark.parametrize('changes, message', [({'digest': '0' * 64}, 'SHA-256'), ({'count': 3}, 'count mismatch'), ({'version': '9.9'}, 'unsupported'), ({'producer': 4}, 'producer_step')])
+@pytest.mark.parametrize('changes, message', [({'digest': '0' * 64}, 'SHA-256'), ({'count': 3}, 'count mismatch'), ({'version': '9.9'}, 'unsupported'), ({'producer': 4}, 'unsupported Keyframe contract layout')])
 def test_keyframe_contract_rejects_invalid_values(tmp_path, changes, message):
     text = '{"anchor_id":"a"}\n{"anchor_id":"b"}\n'
     values = {'count': 2, 'digest': None, 'version': '0.1', 'producer': 5}
@@ -53,9 +53,9 @@ def export_context(track='1', count=0):
 def export_item(anchor, track, count=0):
     return target.OcclusionExportInput({'anchor_id': anchor, 'clip_id': 'clip', 'anchor_ns': 1}, export_context(track, count), False)
 
-def test_v02_record_has_only_latest_schema():
+def test_record_has_no_schema_version():
     row = json.loads(target.encode_record(keyframe=export_item('a', '1', 1).keyframe, context=export_context('1', 1), is_static=False))
-    assert row['schema_version'] == 'step7e-geometric-occlusion-evidence-v02'
+    assert 'schema_version' not in row
     assert len(row['candidate_without_sampled_surface_projection_evidence']) == 1
 
 def test_writer_is_sorted_deterministic_and_hashed(tmp_path):

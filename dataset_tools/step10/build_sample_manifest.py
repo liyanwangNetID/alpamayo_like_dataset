@@ -21,7 +21,7 @@ KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
 META_ACTIONS = ANNOTATION_ROOT / "meta_actions.jsonl"
 NAVIGATION = ANNOTATION_ROOT / "navigation.jsonl"
 SCENE_FACTS = ANNOTATION_ROOT / "scene_facts.jsonl"
-STRUCTURED = ANNOTATION_ROOT / "structured_causality.jsonl"
+STRUCTURED = ANNOTATION_ROOT / "structured_context.jsonl"
 REASONING = ANNOTATION_ROOT / "reasoning.jsonl"
 OUTPUT = MANIFEST_ROOT / "sample_manifest_v0.1.jsonl"
 CONTRACT = MANIFEST_ROOT / "sample_manifest_contract_v0.1.json"
@@ -121,7 +121,7 @@ def quality_value(value: Any, fallback: str = "unknown") -> str:
 
 
 def build_record(*, keyframe: Mapping[str, Any], candidate: Mapping[str, Any], meta_action: Mapping[str, Any], navigation: Mapping[str, Any], scene_fact: Mapping[str, Any], structured: Mapping[str, Any], reasoning: Mapping[str, Any] | None, reader: DrivingClipReader, data_root: Path) -> dict[str, Any]:
-    for name, source in (("candidate", candidate), ("meta_action", meta_action), ("navigation", navigation), ("scene_fact", scene_fact), ("structured_causality", structured)):
+    for name, source in (("candidate", candidate), ("meta_action", meta_action), ("navigation", navigation), ("scene_fact", scene_fact), ("structured_context", structured)):
         require_identity(keyframe, source, name)
     if reasoning is not None:
         require_identity(keyframe, reasoning, "reasoning")
@@ -169,7 +169,7 @@ def build_record(*, keyframe: Mapping[str, Any], candidate: Mapping[str, Any], m
         "supervision": {
             "driving_decision": decision,
             "scene_facts": facts,
-            "structured_causality": coc,
+            "structured_context": coc,
         },
         "optional_auxiliary": {
             "reasoning": {
@@ -182,7 +182,7 @@ def build_record(*, keyframe: Mapping[str, Any], candidate: Mapping[str, Any], m
             "meta_action": quality_value(meta_action.get("overall_quality_status")),
             "navigation": quality_value(navigation.get("navigation", {}).get("quality_status")),
             "scene_facts": quality_value(scene_fact.get("quality", {}).get("status")),
-            "structured_causality": quality_value(structured.get("quality", {}).get("status")),
+            "structured_context": quality_value(structured.get("quality", {}).get("status")),
             "reasoning": quality_value(reasoning.get("quality_status")) if reasoning is not None else "unavailable",
         },
         "provenance": {
@@ -191,7 +191,7 @@ def build_record(*, keyframe: Mapping[str, Any], candidate: Mapping[str, Any], m
             "meta_action_record_sha256": canonical_sha256(meta_action),
             "navigation_record_sha256": canonical_sha256(navigation),
             "scene_fact_record_sha256": canonical_sha256(scene_fact),
-            "structured_causality_record_sha256": canonical_sha256(structured),
+            "structured_context_record_sha256": canonical_sha256(structured),
             "reasoning_record_sha256": canonical_sha256(reasoning) if reasoning is not None else None,
         },
     }
@@ -214,7 +214,7 @@ def main() -> int:
     paths = {
         "candidate_anchors": CANDIDATES, "keyframes": KEYFRAMES, "meta_actions": META_ACTIONS,
         "navigation": NAVIGATION, "scene_facts": SCENE_FACTS,
-        "structured_causality": STRUCTURED, "reasoning": REASONING,
+        "structured_context": STRUCTURED, "reasoning": REASONING,
     }
     loaded = {name: read_jsonl(path) for name, path in paths.items()}
     indexes = {name: index_by_anchor(rows, name) for name, rows in loaded.items()}
@@ -223,7 +223,7 @@ def main() -> int:
     expected = set(keyframe_ids)
     if len(keyframe_ids) != len(expected):
         raise ValueError("Keyframes contain duplicate anchor_id values")
-    for name in ("navigation", "scene_facts", "structured_causality", "reasoning"):
+    for name in ("navigation", "scene_facts", "structured_context", "reasoning"):
         actual = set(indexes[name])
         if actual != expected:
             raise ValueError(f"{name} coverage mismatch missing={len(expected-actual)} extra={len(actual-expected)}")
@@ -236,7 +236,7 @@ def main() -> int:
     validator = Draft202012Validator(schema)
     records = []
     readers: dict[str, DrivingClipReader] = {}
-    quality_counts = {key: Counter() for key in ("meta_action", "navigation", "scene_facts", "structured_causality", "reasoning")}
+    quality_counts = {key: Counter() for key in ("meta_action", "navigation", "scene_facts", "structured_context", "reasoning")}
     for index, keyframe in enumerate(keyframes, 1):
         anchor_id = str(keyframe["anchor_id"])
         clip_id = str(keyframe["clip_id"])
@@ -247,7 +247,7 @@ def main() -> int:
             meta_action=indexes["meta_actions"][anchor_id],
             navigation=indexes["navigation"][anchor_id],
             scene_fact=indexes["scene_facts"][anchor_id],
-            structured=indexes["structured_causality"][anchor_id],
+            structured=indexes["structured_context"][anchor_id],
             reasoning=indexes["reasoning"].get(anchor_id),
             reader=reader,
             data_root=args.dataset_root.resolve(),

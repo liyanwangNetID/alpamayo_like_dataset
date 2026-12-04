@@ -263,7 +263,6 @@ def actor_short_history_export_row(
         if field not in keyframe:
             raise ValueError(f"keyframe is missing {field}")
     row = {
-        "schema_version": SCHEMA_VERSION,
         "anchor_id": str(keyframe["anchor_id"]),
         "clip_id": str(keyframe["clip_id"]),
         "anchor_ns": int(keyframe["anchor_ns"]),
@@ -283,15 +282,13 @@ def actor_short_history_export_row(
 def validate_actor_short_history_export_row(row: Mapping[str, Any]) -> None:
     """Validate the compact production contract used by downstream Step 7."""
     required = {
-        "schema_version", "anchor_id", "clip_id", "anchor_ns", "track_id",
+        "anchor_id", "clip_id", "anchor_ns", "track_id",
         "label_class", "history_duration_ns", "history_status", "sample_count",
         "history_span_s", "maximum_sample_gap_s", *METRIC_FIELDS,
     }
     missing = sorted(required - set(row))
     if missing:
         raise ValueError(f"history export row is missing fields: {missing}")
-    if row["schema_version"] != SCHEMA_VERSION:
-        raise ValueError("unexpected history export schema")
     if "points" in row or "history" in row:
         raise ValueError("compact history export must not embed raw history points")
     usable = row["history_status"] == "usable"
@@ -318,7 +315,6 @@ def summarize_actor_short_history_rows(
     class_counts = Counter(str(row["label_class"]) for row in rows)
     exported = {anchor for anchor, _ in identities}
     return {
-        "schema_version": "step7f-actor-short-history-summary-v01",
         "keyframe_count": len(anchor_ids),
         "actor_row_count": len(rows),
         "anchor_with_actor_rows_count": len(exported),

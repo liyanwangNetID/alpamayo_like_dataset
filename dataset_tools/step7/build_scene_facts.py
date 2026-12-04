@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build and validate Step 7L final scene_facts.jsonl."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 import hashlib, json, os, time
 from project_paths import ANNOTATION_ROOT, INTERMEDIATE_ROOT, SCHEMA_ROOT
 from step7.scene_facts import summarize_final_scene_facts, CAMERA_NAMES
@@ -9,11 +10,11 @@ from step7.scene_facts import load_scene_fact_validator, validate_scene_fact_rec
 from step7.observability import evaluate_frozen_dynamic_occlusion_policy
 
 KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
-FEATURES = INTERMEDIATE_ROOT / "scene_fact_features_v0.1.jsonl"
-OCCLUSION_EVIDENCE = ANNOTATION_ROOT / "step7e_geometric_occlusion_evidence_v02.jsonl"
+FEATURES = INTERMEDIATE_ROOT / "scene_fact_features.jsonl"
+OCCLUSION_EVIDENCE = ANNOTATION_ROOT / "geometric_occlusion_evidence.jsonl"
 OUTPUT = ANNOTATION_ROOT / "scene_facts.jsonl"
-SUMMARY = ANNOTATION_ROOT / "step7l_scene_facts_summary_v01.json"
-SCHEMA = SCHEMA_ROOT / "scene_fact_schema_v0.1-draft.json"
+SUMMARY = ANNOTATION_ROOT / "scene_facts_summary.json"
+SCHEMA = SCHEMA_ROOT / "scene_fact_schema.json"
 
 
 def read_jsonl(path):
@@ -139,7 +140,7 @@ def main():
                 visible_cameras_by_track_id=visible_cameras_by_track_id,
             )
             validate_scene_fact_record(row, validator=validator)
-            output.write(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
+            output.write(json.dumps(strip_version_metadata(row), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
             rows.append(row)
             now = time.monotonic()
             if index == len(keyframes) or index % 250 == 0 or now - last_progress >= 10.0:
@@ -160,7 +161,7 @@ def main():
         "future_data_used": False,
     })
     temporary_summary = SUMMARY.with_suffix(".json.tmp")
-    temporary_summary.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary_summary.write_text(json.dumps(strip_version_metadata(report), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary_summary, SUMMARY)
     print("Step 7L final Scene-Fact export")
     print("rows:", report["scene_fact_row_count"])

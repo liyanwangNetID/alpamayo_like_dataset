@@ -13,7 +13,7 @@ REVIEW_FIELDS = (
     "navigation_consistency",
     "action_consistency",
     "scene_fact_consistency",
-    "structured_coc_consistency",
+    "structured_context_consistency",
     "reasoning_consistency",
 )
 VALID_RESULTS = frozenset({"pass", "warn", "fail", "not_applicable"})

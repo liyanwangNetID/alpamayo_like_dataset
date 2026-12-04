@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Step 7G road and wait-line features with progress and ETA."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 
 import hashlib
 import json
@@ -18,9 +19,9 @@ from step7.road_context import (
 from step7.scene_facts import recorded_ego_pose_and_speed
 
 KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
-ACTOR_OUTPUT = INTERMEDIATE_ROOT / "actor_road_features_v0.1.jsonl"
-EGO_OUTPUT = INTERMEDIATE_ROOT / "ego_road_features_v0.1.jsonl"
-SUMMARY = ANNOTATION_ROOT / "step7g_road_features_summary_v01.json"
+ACTOR_OUTPUT = INTERMEDIATE_ROOT / "actor_road_features.jsonl"
+EGO_OUTPUT = INTERMEDIATE_ROOT / "ego_road_features.jsonl"
+SUMMARY = ANNOTATION_ROOT / "road_features_summary.json"
 PROGRESS_INTERVAL_S = 10.0
 PROGRESS_INTERVAL_KEYFRAMES = 25
 
@@ -134,7 +135,6 @@ def main():
                 context=context, ego_match=ego_match, ego_speed_mps=ego_speed_mps,
             )
             ego_row = {
-                "schema_version": "step7g-ego-road-features-v01",
                 "anchor_id": anchor_id,
                 "clip_id": clip_id,
                 "anchor_ns": anchor_ns,
@@ -146,11 +146,10 @@ def main():
                 },
                 **road_geometry,
             }
-            ego_file.write(compact(ego_row))
+            ego_file.write(compact(strip_version_metadata(ego_row)))
             ego_rows.append(ego_row)
             for track_id, label, match, relation, direction_relation in actor_matches:
                 row = {
-                    "schema_version": "step7g-actor-road-features-v01",
                     "anchor_id": anchor_id,
                     "clip_id": clip_id,
                     "anchor_ns": anchor_ns,
@@ -166,7 +165,7 @@ def main():
                         if key != "status"
                     },
                 }
-                actor_file.write(compact(row))
+                actor_file.write(compact(strip_version_metadata(row)))
                 actor_rows.append(row)
             now = time.monotonic()
             if (
@@ -203,7 +202,7 @@ def main():
     )
     summary_tmp = SUMMARY.with_suffix(".json.tmp")
     summary_tmp.write_text(
-        json.dumps(report, indent=2, sort_keys=True) + "\n",
+        json.dumps(strip_version_metadata(report), indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     os.replace(summary_tmp, SUMMARY)

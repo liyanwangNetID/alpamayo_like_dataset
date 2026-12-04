@@ -68,7 +68,7 @@ def dimensions(sample: dict[str, Any]) -> dict[str, str]:
         "meta_action_quality": sample["quality"]["meta_action"],
         "navigation_quality": sample["quality"]["navigation"],
         "scene_fact_quality": sample["quality"]["scene_facts"],
-        "structured_coc_quality": sample["quality"]["structured_causality"],
+        "structured_context_quality": sample["quality"]["structured_context"],
         "reasoning_quality": sample["quality"]["reasoning"],
     }
 
@@ -149,7 +149,7 @@ def main() -> int:
             "meta_action_record_sha256": {"anchor_id": row["anchor_id"], "clip_id": row["clip_id"], "anchor_ns": row["anchor_ns"], **row["supervision"]["driving_decision"]},
             "navigation_record_sha256": {"anchor_id": row["anchor_id"], "clip_id": row["clip_id"], "anchor_ns": row["anchor_ns"], **row["model_input"]["navigation"]},
             "scene_fact_record_sha256": {"anchor_id": row["anchor_id"], "clip_id": row["clip_id"], "anchor_ns": row["anchor_ns"], **row["supervision"]["scene_facts"]},
-            "structured_causality_record_sha256": {"anchor_id": row["anchor_id"], "clip_id": row["clip_id"], "anchor_ns": row["anchor_ns"], **row["supervision"]["structured_causality"]},
+            "structured_context_record_sha256": {"anchor_id": row["anchor_id"], "clip_id": row["clip_id"], "anchor_ns": row["anchor_ns"], **row["supervision"]["structured_context"]},
         }
         reasoning = row["optional_auxiliary"]["reasoning"]["record"]
         if reasoning is not None:

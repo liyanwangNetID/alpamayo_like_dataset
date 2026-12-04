@@ -11,11 +11,6 @@ from typing import Any, Mapping, Sequence
 import json
 from pathlib import Path
 from jsonschema import Draft202012Validator
-SCENE_FACT_FORMAT_VERSION = '0.1-draft'
-OBSERVABILITY_FORMAT_VERSION = '0.1-draft'
-FEATURE_FORMAT_VERSION = '0.1-draft'
-GENERATOR_VERSION = '0.1.0'
-RULE_VERSION = 'scene_fact_rules_current'
 CAMERA_NAMES = ('front_wide', 'front_tele', 'cross_left', 'cross_right')
 ROAD_CONTEXT_TYPES = frozenset({'lane_following', 'intersection_approach', 'intersection', 'unknown'})
 ROAD_CURVATURE_TYPES = frozenset({'straight', 'left_curve', 'right_curve', 'unknown'})
@@ -233,29 +228,36 @@ def relative_speed_category(*, actor_speed_mps: float, ego_speed_mps: float) -> 
         raise RuntimeError('unexpected relative-speed category')
     return value
 
+
 def assemble_selected_actor_feature(*, role, selected_role, current_geometry):
     if current_geometry is None:
         raise ValueError("selected Actor requires current geometry")
     if str(current_geometry["track_id"]) != str(selected_role["track_id"]):
         raise ValueError("selected Actor and current geometry identities differ")
+    actor_speed = float(current_geometry["actor_speed_mps"])
     history_status = str(selected_role["history_status"])
+    lane_match_status = str(selected_role["lane_match_status"])
+    lane_direction = str(selected_role.get("lane_direction_relation", "unknown"))
+    motion_state = "stopped" if actor_speed <= STATIONARY_SPEED_MAX_MPS else "moving"
+    unavailable = []
+    motion_direction = None
+    if motion_state == "stopped" or history_status != "usable" or lane_direction == "unknown":
+        unavailable.append("motion_direction")
+    else:
+        motion_direction = lane_direction
+    lane_direction_relation = lane_direction if lane_match_status == "matched" and lane_direction != "unknown" else None
+    if lane_direction_relation is None:
+        unavailable.append("lane_direction_relation")
     return {
         "role": role, "role_rank": int(selected_role["role_rank"]),
         "track_id": str(selected_role["track_id"]), "label_class": str(selected_role["label_class"]),
         "relative_position": str(selected_role["geometric_region"]),
         "relative_distance": relative_distance_category(float(selected_role["planar_distance_m"])),
-        "distance_m": float(selected_role["planar_distance_m"]),
-        "relative_x_m": float(selected_role["relative_x_m"]), "relative_y_m": float(selected_role["relative_y_m"]),
-        "distance_trend": distance_trend(history_status, selected_role["mean_distance_rate_mps"]),
-        "relative_speed": relative_speed_category(actor_speed_mps=float(current_geometry["actor_speed_mps"]), ego_speed_mps=float(current_geometry["ego_speed_mps"])),
-        "actor_speed_mps": float(current_geometry["actor_speed_mps"]), "ego_speed_mps": float(current_geometry["ego_speed_mps"]),
-        "observability_status": "candidate_visible", "visibility_policy_status": str(selected_role["visibility_policy_status"]),
-        "history_status": history_status, "lane_match_status": str(selected_role["lane_match_status"]),
-        "ego_lane_relation": str(selected_role["ego_lane_relation"]),
-        "lane_direction_relation": str(selected_role.get("lane_direction_relation", "unknown")),
+        "actor_speed_mps": actor_speed, "ego_speed_mps": float(current_geometry["ego_speed_mps"]),
+        "motion_state": motion_state, "motion_direction": motion_direction,
+        "lane_direction_relation": lane_direction_relation,
+        "unavailable_fields": list(dict.fromkeys(unavailable)),
     }
-
-
 def _unique_reasons(values):
     return list(dict.fromkeys(str(value) for value in values))
 
@@ -278,7 +280,8 @@ def final_road_context(feature):
 
 
 ACTOR_LIST_KEYS = ("lead_actors", "left_nearby_actors", "right_nearby_actors")
-FINAL_RECORD_REQUIRED_KEYS = frozenset({"scene_fact_format_version", "generator_version", "rule_version", "anchor_id", "clip_id", "anchor_ns", "road_context", "actor_context", "quality"})
+FINAL_RECORD_REQUIRED_KEYS = frozenset({"anchor_id", "clip_id", "anchor_ns", "road_context", "actor_context", "quality"})
+
 
 
 def assemble_scene_fact_feature_row(*, keyframe, ego_road, role_selection, current_geometry_by_track_id):
@@ -293,75 +296,39 @@ def assemble_scene_fact_feature_row(*, keyframe, ego_road, role_selection, curre
             track = str(selected["track_id"])
             lists[key].append(assemble_selected_actor_feature(role=names[key], selected_role=selected, current_geometry=current_geometry_by_track_id.get(track)))
     road = classify_road_context(ego_road)
-    reasons = []
-    if road["type"] == "unknown":
-        reasons.append("ego_road_context_unknown")
-    for key in ACTOR_LIST_KEYS:
-        for actor in lists[key]:
-            if actor["history_status"] != "usable":
-                reasons.append(f"{key}_history_{actor['history_status']}")
-            if actor["lane_match_status"] != "matched":
-                reasons.append(f"{key}_lane_unmatched")
+    reasons = ["ego_road_context_unknown"] if road["type"] == "unknown" else []
     return {
-        "schema_version": "step7k-scene-fact-features-v02", "feature_format_version": FEATURE_FORMAT_VERSION,
         "anchor_id": anchor, "clip_id": str(keyframe["clip_id"]), "anchor_ns": int(keyframe["anchor_ns"]),
         "road_context": road, "actor_context": {**role_selection["roles"]["selection_context"], **lists},
-        "quality": {"status": "usable" if not reasons else "unknown", "reasons": _unique_reasons(reasons), "static_occlusion_evaluated": False, "current_and_past_inputs_only": True},
+        "quality": {"status": "usable" if not reasons else "unknown", "reasons": reasons, "static_occlusion_evaluated": False, "current_and_past_inputs_only": True},
         "future_actor_data_used": False, "future_ego_data_used": False, "planner_output_used": False, "meta_action_used": False,
     }
 
-
 def _final_actor(actor, cameras):
-    reasons = []
-    if actor["history_status"] != "usable":
-        reasons.append(f"history_{actor['history_status']}")
-    if actor["lane_match_status"] != "matched":
-        reasons.append("lane_unmatched")
     visible = sorted(set(str(value) for value in cameras or ()))
     if not visible:
         raise ValueError("selected Actor requires at least one visible camera")
     return {
-        "role_rank": int(actor["role_rank"]), "track_id": str(actor["track_id"]), "actor_class": str(actor["label_class"]),
-        "relative_position": str(actor["relative_position"]), "relative_distance": str(actor["relative_distance"]),
-        "lane_direction_relation": str(actor["lane_direction_relation"]),
-        "relative_x_m": float(actor["relative_x_m"]), "relative_y_m": float(actor["relative_y_m"]), "distance_m": float(actor["distance_m"]),
-        "distance_trend": str(actor["distance_trend"]), "relative_speed_category": str(actor["relative_speed"]),
-        "actor_speed_mps": float(actor["actor_speed_mps"]), "ego_speed_mps": float(actor["ego_speed_mps"]),
-        "observability_status": str(actor["observability_status"]), "visible_in_cameras": visible,
-        "quality_status": "usable" if not reasons else "unknown", "reasons": reasons,
+        "track_id": str(actor["track_id"]),
+        "actor_type": str(actor["label_class"]),
+        "relative_region": str(actor["relative_position"]),
+        "distance_bin": str(actor["relative_distance"]),
+        "motion_state": str(actor["motion_state"]),
+        "motion_direction": actor["motion_direction"],
+        "lane_direction_relation": actor["lane_direction_relation"],
+        "quality_status": "usable",
+        "unavailable_fields": list(actor["unavailable_fields"]),
     }
-
 
 def build_final_scene_fact_record(*, feature, visible_cameras_by_track_id):
     context = feature["actor_context"]
-    reference_speed = float(context["reference_ego_speed_mps"])
-    lists = {
-        key: [
-            _final_actor(actor, visible_cameras_by_track_id.get(str(actor["track_id"])))
-            for actor in context[key]
-        ]
-        for key in ACTOR_LIST_KEYS
-    }
-    for key in ACTOR_LIST_KEYS:
-        for actor in lists[key]:
-            if not math.isclose(
-                actor["ego_speed_mps"],
-                reference_speed,
-                rel_tol=0.0,
-                abs_tol=1e-9,
-            ):
-                raise ValueError(
-                    "selected Actor ego_speed_mps must match reference_ego_speed_mps"
-                )
+    lists = {key: [_final_actor(actor, visible_cameras_by_track_id.get(str(actor["track_id"]))) for actor in context[key]] for key in ACTOR_LIST_KEYS}
     return {
-        "scene_fact_format_version": SCENE_FACT_FORMAT_VERSION, "generator_version": GENERATOR_VERSION, "rule_version": RULE_VERSION,
         "anchor_id": str(feature["anchor_id"]), "clip_id": str(feature["clip_id"]), "anchor_ns": int(feature["anchor_ns"]),
         "road_context": final_road_context(feature),
         "actor_context": {"reference_ego_speed_mps": float(context["reference_ego_speed_mps"]), "forward_horizon_m": float(context["forward_horizon_m"]), "side_forward_horizon_m": float(context["side_forward_horizon_m"]), "rear_horizon_m": float(context["rear_horizon_m"]), "lists": context["lists"], **lists},
         "quality": {"status": str(feature["quality"]["status"]), "static_occlusion_evaluated": False, "reasons": _unique_reasons(feature["quality"]["reasons"])},
     }
-
-
 def _validate_rows(keyframes, rows, name):
     anchors = [str(row["anchor_id"]) for row in keyframes]
     if len(anchors) != len(set(anchors)) or {str(row["anchor_id"]) for row in rows} != set(anchors):
@@ -371,12 +338,12 @@ def _validate_rows(keyframes, rows, name):
 
 def summarize_scene_fact_feature_rows(*, keyframes, rows):
     anchors = _validate_rows(keyframes, rows, "feature rows")
-    return {"schema_version": "step7k-scene-fact-features-summary-v02", "keyframe_count": len(anchors), "feature_row_count": len(rows), "road_context_type_counts": dict(sorted(Counter(row["road_context"]["type"] for row in rows).items())), "quality_status_counts": dict(sorted(Counter(row["quality"]["status"] for row in rows).items())), "quality_reason_counts": dict(sorted(Counter(reason for row in rows for reason in row["quality"]["reasons"]).items())), "selected_actor_counts": {key: sum(len(row["actor_context"][key]) for row in rows) for key in ACTOR_LIST_KEYS}}
+    return {"keyframe_count": len(anchors), "feature_row_count": len(rows), "road_context_type_counts": dict(sorted(Counter(row["road_context"]["type"] for row in rows).items())), "quality_status_counts": dict(sorted(Counter(row["quality"]["status"] for row in rows).items())), "quality_reason_counts": dict(sorted(Counter(reason for row in rows for reason in row["quality"]["reasons"]).items())), "selected_actor_counts": {key: sum(len(row["actor_context"][key]) for row in rows) for key in ACTOR_LIST_KEYS}}
 
 
 def summarize_final_scene_facts(*, keyframes, rows):
     anchors = _validate_rows(keyframes, rows, "final Scene Facts")
-    return {"schema_version": "step7l-final-scene-facts-summary-v02", "keyframe_count": len(anchors), "scene_fact_row_count": len(rows), "road_context_type_counts": dict(sorted(Counter(row["road_context"]["type"] for row in rows).items())), "quality_status_counts": dict(sorted(Counter(row["quality"]["status"] for row in rows).items())), "selected_actor_counts": {key: sum(len(row["actor_context"][key]) for row in rows) for key in ACTOR_LIST_KEYS}, "schema_validation_error_count": 0}
+    return {"keyframe_count": len(anchors), "scene_fact_row_count": len(rows), "road_context_type_counts": dict(sorted(Counter(row["road_context"]["type"] for row in rows).items())), "quality_status_counts": dict(sorted(Counter(row["quality"]["status"] for row in rows).items())), "selected_actor_counts": {key: sum(len(row["actor_context"][key]) for row in rows) for key in ACTOR_LIST_KEYS}, "schema_validation_error_count": 0}
 
 
 
@@ -387,14 +354,11 @@ def scene_fact_schema():
     reasons = {"type": "array", "items": text, "uniqueItems": True}
     return {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "$id": "scene_fact_schema_v0.1-draft.json",
-        "title": "AlpaSim Scene Fact v0.1-draft",
+        "$id": "scene_fact_schema.json",
+        "title": "AlpaSim Scene Fact",
         "type": "object", "additionalProperties": False,
         "required": sorted(FINAL_RECORD_REQUIRED_KEYS),
         "properties": {
-            "scene_fact_format_version": {"const": SCENE_FACT_FORMAT_VERSION},
-            "generator_version": {"const": GENERATOR_VERSION},
-            "rule_version": {"const": RULE_VERSION},
             "anchor_id": text,
             "clip_id": {"type": "string", "pattern": "^test_clip_[0-9]+$"},
             "anchor_ns": {"type": "integer", "minimum": 0},
@@ -438,22 +402,16 @@ def scene_fact_schema():
             },
             "actor": {
                 "type": "object", "additionalProperties": False,
-                "required": ["role_rank", "track_id", "actor_class", "relative_position", "relative_distance", "lane_direction_relation", "relative_x_m", "relative_y_m", "distance_m", "distance_trend", "relative_speed_category", "actor_speed_mps", "ego_speed_mps", "observability_status", "visible_in_cameras", "quality_status", "reasons"],
+                "required": ["track_id", "actor_type", "relative_region", "distance_bin", "motion_state", "motion_direction", "lane_direction_relation", "quality_status", "unavailable_fields"],
                 "properties": {
-                    "role_rank": {"type": "integer", "minimum": 1},
-                    "track_id": text, "actor_class": text,
-                    "relative_position": {"$ref": "#/$defs/relativePosition"},
-                    "relative_distance": {"$ref": "#/$defs/relativeDistance"},
-                    "lane_direction_relation": {"$ref": "#/$defs/laneDirectionRelation"},
-                    "relative_x_m": number, "relative_y_m": number,
-                    "distance_m": {"type": "number", "minimum": 0},
-                    "distance_trend": {"$ref": "#/$defs/distanceTrend"},
-                    "relative_speed_category": {"$ref": "#/$defs/relativeSpeed"},
-                    "actor_speed_mps": number, "ego_speed_mps": number,
-                    "observability_status": {"type": "string", "enum": ["candidate_visible", "partially_occluded"]},
-                    "visible_in_cameras": {"type": "array", "items": {"$ref": "#/$defs/cameraName"}, "minItems": 1, "uniqueItems": True},
-                    "quality_status": {"$ref": "#/$defs/qualityStatus"},
-                    "reasons": reasons,
+                    "track_id": text, "actor_type": text,
+                    "relative_region": {"$ref": "#/$defs/relativePosition"},
+                    "distance_bin": {"$ref": "#/$defs/relativeDistance"},
+                    "motion_state": {"type": "string", "enum": ["stopped", "moving"]},
+                    "motion_direction": {"anyOf": [{"$ref": "#/$defs/laneDirectionRelation"}, {"type": "null"}]},
+                    "lane_direction_relation": {"anyOf": [{"$ref": "#/$defs/laneDirectionRelation"}, {"type": "null"}]},
+                    "quality_status": {"const": "usable"},
+                    "unavailable_fields": {"type": "array", "items": {"type": "string", "enum": ["motion_direction", "lane_direction_relation"]}, "uniqueItems": True},
                 },
             },
             "actorContext": {

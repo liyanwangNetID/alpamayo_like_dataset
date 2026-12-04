@@ -10,7 +10,7 @@ from dataclasses import replace
 from step7.occlusion import build_actor_geometric_occlusion_evidence_set
 from step7.occlusion import ActorMulticameraOcclusionSummary
 from step7.observability import ActorObservability, CameraObservability
-from step7.scene_facts import CAMERA_NAMES, OBSERVABILITY_FORMAT_VERSION
+from step7.scene_facts import CAMERA_NAMES
 from step7.occlusion import summarize_actor_geometric_occlusion_evidence
 from step7.occlusion import ActorGeometricOcclusionEvidence
 from step7.occlusion import build_actor_geometric_occlusion_evidence
@@ -192,7 +192,7 @@ def test_invalid_raster_dimensions_are_rejected_by_evidence_contract():
         camerapipeline_call(raster_width=0)
 
 def evidenceset_geometric(track_id, actor_class='automobile'):
-    return ActorObservability(observability_format_version=OBSERVABILITY_FORMAT_VERSION, track_id=track_id, actor_class=actor_class, observability_status='candidate_visible', visible_in_cameras=(CAMERA_NAMES[0],), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name == CAMERA_NAMES[0], failure_reason=None if name == CAMERA_NAMES[0] else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
+    return ActorObservability(track_id=track_id, actor_class=actor_class, observability_status='candidate_visible', visible_in_cameras=(CAMERA_NAMES[0],), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name == CAMERA_NAMES[0], failure_reason=None if name == CAMERA_NAMES[0] else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
 
 def evidenceset_occlusion(track_id):
     return ActorMulticameraOcclusionSummary(track_id=track_id, evaluated_camera_names=(CAMERA_NAMES[0],), no_sampled_surface_camera_names=tuple(CAMERA_NAMES[1:]), winning_camera_names=(CAMERA_NAMES[0],), fully_occluded_camera_names=(), occluded_camera_names=(), evaluated_camera_count=1, winning_camera_count=1, total_occupied_cell_count=10, total_winning_cell_count=10, total_occluded_cell_count=0, maximum_visible_fraction=1.0, occluding_actor_ids=(), actor_to_actor_occlusion_evaluated=True, static_occlusion_evaluated=False, reasons=())
@@ -280,7 +280,7 @@ def test_to_dict_uses_mapping_and_lists():
     assert isinstance(value['reasons'], list)
 
 def evidence_geometric(*candidate_cameras):
-    return ActorObservability(observability_format_version=OBSERVABILITY_FORMAT_VERSION, track_id='13', actor_class='automobile', observability_status='candidate_visible' if candidate_cameras else 'not_visible', visible_in_cameras=tuple(candidate_cameras), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name in candidate_cameras, failure_reason=None if name in candidate_cameras else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
+    return ActorObservability(track_id='13', actor_class='automobile', observability_status='candidate_visible' if candidate_cameras else 'not_visible', visible_in_cameras=tuple(candidate_cameras), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name in candidate_cameras, failure_reason=None if name in candidate_cameras else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
 
 def evidence_occlusion(**overrides):
     values = {'track_id': '13', 'evaluated_camera_names': tuple(CAMERA_NAMES[:3]), 'no_sampled_surface_camera_names': (CAMERA_NAMES[3],), 'winning_camera_names': (CAMERA_NAMES[0], CAMERA_NAMES[2]), 'fully_occluded_camera_names': (CAMERA_NAMES[1],), 'occluded_camera_names': (CAMERA_NAMES[1], CAMERA_NAMES[2]), 'evaluated_camera_count': 3, 'winning_camera_count': 2, 'total_occupied_cell_count': 30, 'total_winning_cell_count': 14, 'total_occluded_cell_count': 16, 'maximum_visible_fraction': 1.0, 'occluding_actor_ids': ('18', '29'), 'actor_to_actor_occlusion_evaluated': True, 'static_occlusion_evaluated': False, 'reasons': ()}
@@ -417,7 +417,7 @@ def test_empty_actor_set_is_supported(monkeypatch):
     assert result.combined.combined_evidence.actor_evidence == ()
 
 def pipeline_geometric(track_id):
-    return ActorObservability(observability_format_version=OBSERVABILITY_FORMAT_VERSION, track_id=track_id, actor_class='automobile', observability_status='candidate_visible', visible_in_cameras=(CAMERA_NAMES[0],), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name == CAMERA_NAMES[0], failure_reason=None if name == CAMERA_NAMES[0] else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
+    return ActorObservability(track_id=track_id, actor_class='automobile', observability_status='candidate_visible', visible_in_cameras=(CAMERA_NAMES[0],), camera_observability=tuple((CameraObservability(camera_name=name, projection_valid=True, geometric_observability_candidate=name == CAMERA_NAMES[0], failure_reason=None if name == CAMERA_NAMES[0] else 'below') for name in CAMERA_NAMES)), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
 
 def pipeline_summary(track_id):
     return ActorMulticameraOcclusionSummary(track_id=track_id, evaluated_camera_names=(CAMERA_NAMES[0],), no_sampled_surface_camera_names=tuple(CAMERA_NAMES[1:]), winning_camera_names=(CAMERA_NAMES[0],), fully_occluded_camera_names=(), occluded_camera_names=(), evaluated_camera_count=1, winning_camera_count=1, total_occupied_cell_count=10, total_winning_cell_count=10, total_occluded_cell_count=0, maximum_visible_fraction=1.0, occluding_actor_ids=(), actor_to_actor_occlusion_evaluated=True, static_occlusion_evaluated=False, reasons=())

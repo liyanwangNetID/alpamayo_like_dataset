@@ -71,9 +71,9 @@ STAGES: tuple[PipelineStage, ...] = (
         ("annotations/scene_facts.jsonl",), False,
     ),
     PipelineStage(
-        8, "structured_coc", "Build Structured CoC and its contract.",
+        8, "structured_context", "Build Structured Context and its contract.",
         (sys.executable, "-u", "-m", "step8.build_step8"),
-        ("annotations/structured_causality.jsonl", "manifests/structured_causality_contract_v0.1.json"), True,
+        ("annotations/structured_context.jsonl", "manifests/structured_context_contract.json"), True,
     ),
     PipelineStage(
         9, "reasoning", "Generate local LLM reasoning with checkpoint support.",

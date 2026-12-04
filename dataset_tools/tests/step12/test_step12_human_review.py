@@ -37,7 +37,7 @@ def make_review(tmp_path, *, status="completed", result="pass", stale=False):
         "navigation_consistency": result,
         "action_consistency": result,
         "scene_fact_consistency": result,
-        "structured_coc_consistency": result,
+        "structured_context_consistency": result,
         "reasoning_consistency": result,
         "issues": [],
         "reviewer_notes": "",

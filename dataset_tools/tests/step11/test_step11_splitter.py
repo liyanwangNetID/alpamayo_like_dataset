@@ -11,7 +11,7 @@ def row(anchor, clip, lateral="keep_direction", longitudinal="maintain_speed", n
             "driving_decision": {"joint_action": {"lateral": lateral, "longitudinal": longitudinal}},
             "scene_facts": {"road_context": {"type": road}},
         },
-        "quality": {"meta_action": "usable", "structured_causality": coc},
+        "quality": {"meta_action": "usable", "structured_context": coc},
     }
 
 

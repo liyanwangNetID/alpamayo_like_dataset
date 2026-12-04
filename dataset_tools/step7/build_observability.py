@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build the frozen Step 7E dynamic-occlusion policy report."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 
 import json
 from collections import Counter
@@ -14,8 +15,8 @@ from step7.observability import (
     evaluate_frozen_dynamic_occlusion_policy,
 )
 
-EVIDENCE_PATH = ANNOTATION_ROOT / "step7e_geometric_occlusion_evidence_v02.jsonl"
-OUTPUT_PATH = ANNOTATION_ROOT / "step7e_dynamic_occlusion_policy_v01.json"
+EVIDENCE_PATH = ANNOTATION_ROOT / "geometric_occlusion_evidence.jsonl"
+OUTPUT_PATH = ANNOTATION_ROOT / "dynamic_occlusion_policy.json"
 
 REVIEW_LABELS = {
     "KEEP": (13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 31, 34, 35, 36),
@@ -63,7 +64,6 @@ def main() -> int:
         raise RuntimeError("manual review indices must uniquely cover 1 through 36")
 
     report = {
-        "schema_version": "step7e-dynamic-occlusion-policy-v01",
         "policy_name": POLICY_NAME,
         "status": "frozen",
         "scope": "dynamic_actor_to_actor_occlusion_only",
@@ -98,7 +98,7 @@ def main() -> int:
     }
     temporary = OUTPUT_PATH.with_suffix(".json.tmp")
     temporary.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(strip_version_metadata(report), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     temporary.replace(OUTPUT_PATH)

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Step 7I-7K Scene-Fact feature rows with progress and ETA."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 import hashlib, json, os, time
 from project_paths import DATASET_RAW_ROOT, ANNOTATION_ROOT, INTERMEDIATE_ROOT
 from step2.clip_reader import DrivingClipReader
@@ -9,10 +10,10 @@ from step7.scene_facts import summarize_scene_fact_feature_rows
 from step7.scene_facts import compute_snapshot_actor_geometries
 
 KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
-EGO_ROAD = INTERMEDIATE_ROOT / "ego_road_features_v0.1.jsonl"
-ROLES = INTERMEDIATE_ROOT / "actor_role_selection_v0.1.jsonl"
-OUTPUT = INTERMEDIATE_ROOT / "scene_fact_features_v0.1.jsonl"
-SUMMARY = ANNOTATION_ROOT / "step7k_scene_fact_features_summary_v01.json"
+EGO_ROAD = INTERMEDIATE_ROOT / "ego_road_features.jsonl"
+ROLES = INTERMEDIATE_ROOT / "actor_role_selection.jsonl"
+OUTPUT = INTERMEDIATE_ROOT / "scene_fact_features.jsonl"
+SUMMARY = ANNOTATION_ROOT / "scene_fact_features_summary.json"
 
 
 def read_jsonl(path):
@@ -109,7 +110,7 @@ def main():
                 role_selection=role_selection,
                 current_geometry_by_track_id=geometries,
             )
-            output.write(json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
+            output.write(json.dumps(strip_version_metadata(row), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
             rows.append(row)
             now = time.monotonic()
             if index == len(keyframes) or index % 100 == 0 or now - last_progress >= 10.0:
@@ -126,7 +127,7 @@ def main():
         "future_data_used": False,
     })
     temporary_summary = SUMMARY.with_suffix(".json.tmp")
-    temporary_summary.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    temporary_summary.write_text(json.dumps(strip_version_metadata(report), indent=2, sort_keys=True) + "\n", encoding="utf-8")
     os.replace(temporary_summary, SUMMARY)
     print("Step 7I-7K Scene-Fact feature export")
     print("keyframes:", report["keyframe_count"])

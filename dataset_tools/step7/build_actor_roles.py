@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Step 7H deterministic Actor-role selections with progress and ETA."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 
 import hashlib
 import json
@@ -18,11 +19,11 @@ from step7.actor_roles import join_actor_role_inputs, select_actor_roles
 from step7.scene_facts import compute_snapshot_actor_geometries
 
 KEYFRAMES = ANNOTATION_ROOT / "keyframes.jsonl"
-EVIDENCE = ANNOTATION_ROOT / "step7e_geometric_occlusion_evidence_v02.jsonl"
-HISTORY = INTERMEDIATE_ROOT / "actor_short_history_features_v0.1.jsonl"
-ROAD = INTERMEDIATE_ROOT / "actor_road_features_v0.1.jsonl"
-OUTPUT = INTERMEDIATE_ROOT / "actor_role_selection_v0.1.jsonl"
-SUMMARY = ANNOTATION_ROOT / "step7h_actor_role_selection_summary_v01.json"
+EVIDENCE = ANNOTATION_ROOT / "geometric_occlusion_evidence.jsonl"
+HISTORY = INTERMEDIATE_ROOT / "actor_short_history_features.jsonl"
+ROAD = INTERMEDIATE_ROOT / "actor_road_features.jsonl"
+OUTPUT = INTERMEDIATE_ROOT / "actor_role_selection.jsonl"
+SUMMARY = ANNOTATION_ROOT / "actor_role_selection_summary.json"
 PROGRESS_INTERVAL_S = 10.0
 PROGRESS_INTERVAL_KEYFRAMES = 100
 
@@ -48,7 +49,7 @@ def digest(path):
 
 
 def compact(row):
-    return json.dumps(row, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
+    return json.dumps(strip_version_metadata(row), ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
 
 
 def duration_text(seconds):
@@ -181,7 +182,6 @@ def main():
             )
             assignment_count += sum(len(roles[key]) for key in ("lead_actors", "left_nearby_actors", "right_nearby_actors"))
             row = {
-                "schema_version": "step7h-actor-role-selection-v02",
                 "anchor_id": anchor_id,
                 "clip_id": clip_id,
                 "anchor_ns": anchor_ns,
@@ -212,7 +212,7 @@ def main():
     })
     temporary_summary = SUMMARY.with_suffix(".json.tmp")
     temporary_summary.write_text(
-        json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(strip_version_metadata(report), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     os.replace(temporary_summary, SUMMARY)

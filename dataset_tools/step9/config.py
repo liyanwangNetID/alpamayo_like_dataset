@@ -30,11 +30,11 @@ class Step9Config:
 
     @property
     def input_path(self) -> Path:
-        return self.data_root / "annotations" / "structured_causality.jsonl"
+        return self.data_root / "annotations" / "structured_context.jsonl"
 
     @property
     def input_contract_path(self) -> Path:
-        return self.data_root / "manifests" / "structured_causality_contract_v0.1.json"
+        return self.data_root / "manifests" / "structured_context_contract.json"
 
     @property
     def output_path(self) -> Path:

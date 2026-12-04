@@ -6,7 +6,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, Final, Mapping, Sequence
 from typing import Any, Mapping, Sequence
 from step7.projection import ActorCameraProjection, project_actor_box_to_camera
-from step7.scene_facts import CAMERA_NAMES, OBSERVABILITY_FORMAT_VERSION
+from step7.scene_facts import CAMERA_NAMES
 import math
 FAILURE_BELOW_MINIMUM_PROJECTED_HEIGHT: Final = 'below_minimum_projected_height'
 FAILURE_BELOW_PRIMARY_AREA_AND_HEIGHT: Final = 'below_primary_area_and_height'
@@ -68,7 +68,6 @@ class CameraObservability:
 
 @dataclass(frozen=True, slots=True)
 class ActorObservability:
-    observability_format_version: str
     track_id: str
     actor_class: str
     observability_status: str
@@ -115,7 +114,7 @@ def aggregate_actor_observability(projections_by_camera: Mapping[str, ActorCamer
             visible_in_cameras.append(expected_camera)
         camera_results.append(CameraObservability(camera_name=expected_camera, projection_valid=True, geometric_observability_candidate=decision.candidate, failure_reason=decision.failure_reason))
     status = 'candidate_visible' if visible_in_cameras else 'not_visible'
-    return ActorObservability(observability_format_version=OBSERVABILITY_FORMAT_VERSION, track_id=next(iter(track_ids)), actor_class=next(iter(actor_classes)), observability_status=status, visible_in_cameras=tuple(visible_in_cameras), camera_observability=tuple(camera_results), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
+    return ActorObservability(track_id=next(iter(track_ids)), actor_class=next(iter(actor_classes)), observability_status=status, visible_in_cameras=tuple(visible_in_cameras), camera_observability=tuple(camera_results), actor_to_actor_occlusion_evaluated=False, static_occlusion_evaluated=False)
 
 @dataclass(frozen=True, slots=True)
 class MulticameraActorGeometricObservability:

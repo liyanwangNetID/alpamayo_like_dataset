@@ -1,5 +1,6 @@
 """Build and export the formal Step 7E geometric occlusion evidence product."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 import hashlib
 import json
 import math
@@ -68,7 +69,7 @@ def _base_record(*, keyframe: Mapping[str, Any], context: ActorGeometricOcclusio
     expected = tuple(evidence.geometric_candidate_without_sampled_surface_camera_names)
     if camera_names != expected:
         raise ValueError('projection-context cameras differ from missing-surface cameras')
-    return {'schema_version': SCHEMA_VERSION, 'anchor_id': str(keyframe['anchor_id']), 'clip_id': str(keyframe['clip_id']), 'anchor_ns': int(keyframe['anchor_ns']), 'track_id': evidence.track_id, 'label_class': evidence.actor_class, 'is_static': bool(is_static), 'geometric_observability_status': evidence.geometric_observability_status, 'geometric_candidate_camera_names': list(evidence.geometric_candidate_camera_names), 'occlusion_evaluated_camera_names': list(evidence.occlusion_evaluated_camera_names), 'occlusion_winning_camera_names': list(evidence.occlusion_winning_camera_names), 'geometric_candidate_with_sampled_surface_camera_names': list(evidence.geometric_candidate_with_sampled_surface_camera_names), 'geometric_candidate_with_winning_cells_camera_names': list(evidence.geometric_candidate_with_winning_cells_camera_names), 'geometric_candidate_without_sampled_surface_camera_names': list(evidence.geometric_candidate_without_sampled_surface_camera_names), 'geometric_candidate_fully_occluded_camera_names': list(evidence.geometric_candidate_fully_occluded_camera_names), 'maximum_visible_fraction': fraction, 'total_occupied_cell_count': counts[0], 'total_winning_cell_count': counts[1], 'total_occluded_cell_count': counts[2], 'occluding_actor_ids': list(evidence.occluding_actor_ids), 'actor_to_actor_occlusion_evaluated': evidence.actor_to_actor_occlusion_evaluated, 'static_occlusion_evaluated': False, 'evidence_status': evidence.evidence_status, 'reasons': list(evidence.reasons), 'candidate_without_sampled_surface_projection_evidence': [item.to_dict() for item in projection_context]}
+    return { 'anchor_id': str(keyframe['anchor_id']), 'clip_id': str(keyframe['clip_id']), 'anchor_ns': int(keyframe['anchor_ns']), 'track_id': evidence.track_id, 'label_class': evidence.actor_class, 'is_static': bool(is_static), 'geometric_observability_status': evidence.geometric_observability_status, 'geometric_candidate_camera_names': list(evidence.geometric_candidate_camera_names), 'occlusion_evaluated_camera_names': list(evidence.occlusion_evaluated_camera_names), 'occlusion_winning_camera_names': list(evidence.occlusion_winning_camera_names), 'geometric_candidate_with_sampled_surface_camera_names': list(evidence.geometric_candidate_with_sampled_surface_camera_names), 'geometric_candidate_with_winning_cells_camera_names': list(evidence.geometric_candidate_with_winning_cells_camera_names), 'geometric_candidate_without_sampled_surface_camera_names': list(evidence.geometric_candidate_without_sampled_surface_camera_names), 'geometric_candidate_fully_occluded_camera_names': list(evidence.geometric_candidate_fully_occluded_camera_names), 'maximum_visible_fraction': fraction, 'total_occupied_cell_count': counts[0], 'total_winning_cell_count': counts[1], 'total_occluded_cell_count': counts[2], 'occluding_actor_ids': list(evidence.occluding_actor_ids), 'actor_to_actor_occlusion_evaluated': evidence.actor_to_actor_occlusion_evaluated, 'static_occlusion_evaluated': False, 'evidence_status': evidence.evidence_status, 'reasons': list(evidence.reasons), 'candidate_without_sampled_surface_projection_evidence': [item.to_dict() for item in projection_context]}
 
 def encode_record(*, keyframe: Mapping[str, Any], context: ActorGeometricOcclusionProjectionContext, is_static: bool) -> str:
     return json.dumps(_base_record(keyframe=keyframe, context=context, is_static=is_static), ensure_ascii=False, separators=(',', ':'))
@@ -120,7 +121,7 @@ def write_evidence(*, inputs: Sequence[OcclusionExportInput], output_path: Path,
     class_counts = Counter((item.context.combined_evidence.actor_class for item in ordered))
     projections = tuple((projection for item in ordered for projection in item.context.candidate_without_sampled_surface_projection_evidence))
     per_actor = Counter((len(item.context.candidate_without_sampled_surface_projection_evidence) for item in ordered))
-    summary = {'schema_version': SCHEMA_VERSION, 'description': 'Threshold-free Step 7E geometric and Actor-to-Actor occlusion evidence with missing-surface projection context. No final visibility labels.', 'row_count': len(ordered), 'anchor_count': len({identity[0] for identity in identities}), 'evidence_status_counts': dict(sorted(status_counts.items())), 'rows_by_actor_class': dict(sorted(class_counts.items())), 'missing_surface_projection_context_count': len(projections), 'missing_surface_projection_context_status_counts': dict(sorted(Counter((item.evidence_status for item in projections)).items())), 'missing_surface_projection_context_camera_counts': dict(sorted(Counter((item.camera_name for item in projections)).items())), 'actors_with_missing_surface_projection_context_by_evidence_status': dict(sorted(Counter((item.context.combined_evidence.evidence_status for item in ordered if item.context.candidate_without_sampled_surface_projection_evidence)).items())), 'missing_surface_projection_context_parent_evidence_status_counts': dict(sorted(Counter((item.context.combined_evidence.evidence_status for item in ordered for _ in item.context.candidate_without_sampled_surface_projection_evidence)).items())), 'missing_surface_projection_context_count_per_actor_histogram': {str(key): value for key, value in sorted(per_actor.items())}, 'actor_to_actor_occlusion_evaluated_count': sum((item.context.combined_evidence.actor_to_actor_occlusion_evaluated for item in ordered)), 'static_occlusion_evaluated_count': sum((item.context.combined_evidence.static_occlusion_evaluated for item in ordered)), 'duplicate_key_count': 0, 'output_sha256': hashlib.sha256(output_text.encode('utf-8')).hexdigest()}
+    summary = { 'description': 'Threshold-free Step 7E geometric and Actor-to-Actor occlusion evidence with missing-surface projection context. No final visibility labels.', 'row_count': len(ordered), 'anchor_count': len({identity[0] for identity in identities}), 'evidence_status_counts': dict(sorted(status_counts.items())), 'rows_by_actor_class': dict(sorted(class_counts.items())), 'missing_surface_projection_context_count': len(projections), 'missing_surface_projection_context_status_counts': dict(sorted(Counter((item.evidence_status for item in projections)).items())), 'missing_surface_projection_context_camera_counts': dict(sorted(Counter((item.camera_name for item in projections)).items())), 'actors_with_missing_surface_projection_context_by_evidence_status': dict(sorted(Counter((item.context.combined_evidence.evidence_status for item in ordered if item.context.candidate_without_sampled_surface_projection_evidence)).items())), 'missing_surface_projection_context_parent_evidence_status_counts': dict(sorted(Counter((item.context.combined_evidence.evidence_status for item in ordered for _ in item.context.candidate_without_sampled_surface_projection_evidence)).items())), 'missing_surface_projection_context_count_per_actor_histogram': {str(key): value for key, value in sorted(per_actor.items())}, 'actor_to_actor_occlusion_evaluated_count': sum((item.context.combined_evidence.actor_to_actor_occlusion_evaluated for item in ordered)), 'static_occlusion_evaluated_count': sum((item.context.combined_evidence.static_occlusion_evaluated for item in ordered)), 'duplicate_key_count': 0, 'output_sha256': hashlib.sha256(output_text.encode('utf-8')).hexdigest()}
     output_path = Path(output_path)
     summary_path = Path(summary_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,7 +130,7 @@ def write_evidence(*, inputs: Sequence[OcclusionExportInput], output_path: Path,
     summary_tmp = summary_path.with_suffix(summary_path.suffix + '.tmp')
     try:
         output_tmp.write_text(output_text, encoding='utf-8')
-        summary_tmp.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+        summary_tmp.write_text(json.dumps(strip_version_metadata(summary), ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
         os.replace(output_tmp, output_path)
         os.replace(summary_tmp, summary_path)
     except Exception:
@@ -188,8 +189,8 @@ def attach_coverage(*, summary: Mapping[str, Any], coverage: AnchorCoverage) -> 
     result.update(coverage.to_dict())
     return result
 KEYFRAME_PATH = ANNOTATION_ROOT / 'keyframes.jsonl'
-OUTPUT_PATH = ANNOTATION_ROOT / 'step7e_geometric_occlusion_evidence_v02.jsonl'
-SUMMARY_PATH = ANNOTATION_ROOT / 'step7e_geometric_occlusion_evidence_v02.summary.json'
+OUTPUT_PATH = ANNOTATION_ROOT / 'geometric_occlusion_evidence.jsonl'
+SUMMARY_PATH = ANNOTATION_ROOT / 'geometric_occlusion_evidence_summary.json'
 KEYFRAME_CONTRACT_PATH = MANIFEST_ROOT / 'keyframe_contract.json'
 RASTER_WIDTH = 480
 RASTER_HEIGHT = 270
@@ -407,7 +408,7 @@ def export(*, keyframe_path: Path, output_path: Path, summary_path: Path, keyfra
                         is_static=item.is_static,
                     )
                     consume_record(record)
-                    output.write(json.dumps(record, ensure_ascii=False, separators=(',', ':')) + '\n')
+                    output.write(json.dumps(strip_version_metadata(record), ensure_ascii=False, separators=(',', ':')) + '\n')
             else:
                 rowless_evidence.append({
                     'anchor_id': anchor_id,
@@ -448,7 +449,6 @@ def export(*, keyframe_path: Path, output_path: Path, summary_path: Path, keyfra
             output_sha256.update(chunk)
 
     summary = {
-        'schema_version': SCHEMA_VERSION,
         'description': 'Threshold-free Step 7E geometric and Actor-to-Actor occlusion evidence with missing-surface projection context. No final visibility labels.',
         'row_count': row_count,
         'anchor_count': len(anchors_with_rows),
@@ -478,7 +478,7 @@ def export(*, keyframe_path: Path, output_path: Path, summary_path: Path, keyfra
     }
     summary_tmp = summary_path.with_suffix(summary_path.suffix + '.tmp')
     summary_tmp.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n',
+        json.dumps(strip_version_metadata(summary), ensure_ascii=False, indent=2, sort_keys=True) + '\n',
         encoding='utf-8',
     )
     os.replace(partial_path, output_path)

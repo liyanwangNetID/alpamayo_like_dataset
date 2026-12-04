@@ -29,11 +29,11 @@ def discover(root,kind):
     for p in root.rglob('*.jsonl'):
         r=first(p)
         if kind=='keyframes':ok='anchor_id'in r and 'anchor_ns'in r and 'clip_id'in r and ('keyframe'in p.name.lower() or 'events'in r)
-        elif kind=='scene':ok='scene_fact_format_version'in r and 'actor_context'in r and 'road_context'in r
+        elif kind=='scene':ok=p.name == 'scene_facts.jsonl' and 'actor_context' in r and 'road_context' in r
         else:ok=False
         if ok:found.append((max((vkey(r.get(k)) for k in ('scene_fact_format_version','keyframe_format_version','generator_version') if r.get(k)),default=(0,)),str(p),p))
     if not found:raise SystemExit(f'{kind} product not found under {root}')
-    return max(found)[-1]
+    return sorted(found, key=lambda item: (Path(item[-1]).name not in {'scene_facts.jsonl','ego_road_features.jsonl','keyframes.jsonl'}, str(item[-1])))[0][-1]
 def records_for_anchor(root,anchor):
     projection=[];occlusion=[];road=[]
     for p in root.rglob('*.jsonl'):
@@ -125,7 +125,7 @@ def render(g,clip,ki,kn,scene,actor,role,projections,occlusion,lanes,anchor_stat
                 top=max(offset_y,top);bottom=min(offset_y+display_height,bottom)
                 box=(left,top,right,bottom);d.rectangle(box,outline=C['yellow'],width=4);d.text((box[0],max(y+36,box[1]-24)),f"ID {actor['track_id']} · {role}",font=font(14,True),fill=C['yellow'])
     d.rectangle((PX,0,W,TY),fill=C['panel']);d.text((PX+25,20),'STEP 7 · SCENE FACTS',font=font(22,True),fill=C['muted']);d.text((PX+25,55),f'{clip}  ·  KEYFRAME {ki}/{kn}',font=font(24,True),fill=C['text'])
-    rc=scene['road_context'];d.rounded_rectangle((PX+25,100,W-25,175),radius=10,fill='#172554');d.text((PX+42,115),f"ROAD  {pretty(rc.get('type'))}",font=font(20,True),fill='white');d.text((PX+42,145),f"Intersection: {pretty(rc.get('intersection_proximity'))}   Quality: {pretty(rc.get('quality_status'))}",font=font(13),fill='#cbd5e1')
+    rc=scene['road_context'];d.rounded_rectangle((PX+25,100,W-25,175),radius=10,fill='#172554');d.text((PX+42,115),f"ROAD  {pretty(rc.get('type'))}",font=font(20,True),fill='white');d.text((PX+42,145),f"Intersection: {pretty(rc.get('intersection_proximity'))}   Quality: {pretty(rc.get('quality_status'))}",font=font(13),fill='#cbd5e1');curve=rc.get('road_curvature',{});d.text((PX+300,115),f"CURVATURE  {pretty(curve.get('type'))}",font=font(16,True),fill=C['cyan']);d.text((PX+300,145),f"Heading: {curve.get('signed_heading_change_deg') if curve.get('signed_heading_change_deg') is not None else 'N/A'} deg",font=font(12),fill='#cbd5e1')
     bx0,by0,bx1,by1=PX+25,195,W-25,545;d.rounded_rectangle((bx0,by0,bx1,by1),radius=12,fill='#08111f',outline=C['line'],width=2);d.text((bx0+12,by0+10),'REAL MAP + STRUCTURED ACTOR POSITION',font=font(14,True),fill=C['text'])
     points=[p for l in lanes for p in l]+[(0,0)]
     if actor:points.append((actor['relative_x_m'],actor['relative_y_m']))
@@ -157,11 +157,11 @@ def main():
     if not groups:raise SystemExit('No synchronized camera frames')
     anchor_state=reader.get_ego_state_at(key['anchor_ns'])
     if not anchor_state:raise SystemExit('No Ego state at keyframe')
-    lanes,vm=map_lanes(reader,anchor_state);outdir=a.output_root.resolve()/cid/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step7_scene_facts_showcase_v04.mp4'
+    lanes,vm=map_lanes(reader,anchor_state);outdir=a.output_root.resolve()/cid/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step7_scene_facts_showcase.mp4'
     with tempfile.TemporaryDirectory(dir=outdir) as td:
         td=Path(td);frames=[]
         for i,g in enumerate(groups):
             p=td/f'f_{i:06d}.jpg';render(g,cid,a.keyframe_index,len(keys),scene,actor,role,projection,occlusion,lanes,anchor_state,key['anchor_ns']).save(p,quality=94,subsampling=0);frames.append(p)
         cf=td/'f.ffconcat';near=min(range(len(groups)),key=lambda i:abs(groups[i].target_ns-key['anchor_ns']));ffconcat(frames,[g.target_ns for g in groups],cf,near,a.anchor_hold_seconds);subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(cf),'-vf',f'fps={a.output_fps}','-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(out)],check=True)
-    report={'tool_version':'step7_scene_facts_showcase_v04','clip_id':cid,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'selected_actor':actor,'selected_role':role,'scene_facts':scene,'resolved_files':{'keyframes':str(keyp),'scene_facts':str(scenep)},'map_id':vm.get('map_id'),'projection_record_count':len(projection),'occlusion_record_count':len(occlusion),'actor_road_record_count':len(road),'video':str(out)};(outdir/'step7_scene_facts_showcase_report_v04.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f"[OK] {cid} keyframe {a.keyframe_index}/{len(keys)} actor {actor.get('track_id') if actor else 'none'} -> {out}")
+    report={'clip_id':cid,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'selected_actor':actor,'selected_role':role,'scene_facts':scene,'resolved_files':{'keyframes':str(keyp),'scene_facts':str(scenep)},'map_id':vm.get('map_id'),'projection_record_count':len(projection),'occlusion_record_count':len(occlusion),'actor_road_record_count':len(road),'video':str(out)};(outdir/'step7_scene_facts_showcase_report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f"[OK] {cid} keyframe {a.keyframe_index}/{len(keys)} actor {actor.get('track_id') if actor else 'none'} -> {out}")
 if __name__=='__main__':raise SystemExit(main())

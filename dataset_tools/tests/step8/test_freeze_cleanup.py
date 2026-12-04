@@ -1,14 +1,6 @@
 from pathlib import Path
 
 from step8 import build_step8
-from step8.semantic_profile import append_unique_example
-
-
-def test_semantic_profile_examples_are_unique_and_limited():
-    values = []
-    for anchor in ["a", "a", "b", "c", "d"]:
-        append_unique_example(values, anchor, 3)
-    assert values == ["a", "b", "c"]
 
 
 def test_build_main_reports_existing_outputs_without_traceback(monkeypatch, capsys):

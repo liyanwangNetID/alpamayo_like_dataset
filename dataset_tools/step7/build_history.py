@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Build Step 7F Actor short-history motion features."""
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 
 import hashlib
 import json
@@ -21,8 +22,8 @@ from step7.history import (
 from step7.scene_facts import recorded_ego_pose_and_speed
 
 KEYFRAMES_PATH = ANNOTATION_ROOT / "keyframes.jsonl"
-OUTPUT_PATH = INTERMEDIATE_ROOT / "actor_short_history_features_v0.1.jsonl"
-SUMMARY_PATH = ANNOTATION_ROOT / "step7f_actor_short_history_summary_v01.json"
+OUTPUT_PATH = INTERMEDIATE_ROOT / "actor_short_history_features.jsonl"
+SUMMARY_PATH = ANNOTATION_ROOT / "actor_short_history_summary.json"
 
 
 def read_jsonl(path: Path):
@@ -117,7 +118,7 @@ def main() -> int:
     })
     temporary_summary = SUMMARY_PATH.with_suffix(".json.tmp")
     temporary_summary.write_text(
-        json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+        json.dumps(strip_version_metadata(summary), ensure_ascii=False, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     os.replace(temporary_summary, SUMMARY_PATH)

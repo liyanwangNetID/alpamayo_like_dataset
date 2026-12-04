@@ -29,4 +29,4 @@ def test_scene_fact_builder_has_no_obsolete_observability_artifact_dependency():
     from pathlib import Path
     source = (Path(__file__).resolve().parents[2] / "step7" / "build_scene_facts.py").read_text(encoding="utf-8")
     assert "actor_observability_v0.1.jsonl" not in source
-    assert "step7e_geometric_occlusion_evidence_v02.jsonl" in source
+    assert "geometric_occlusion_evidence.jsonl" in source

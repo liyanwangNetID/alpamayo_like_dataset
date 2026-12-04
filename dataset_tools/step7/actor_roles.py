@@ -239,7 +239,6 @@ def summarize_actor_role_rows(*, keyframes, rows):
         if len(selected_ids) != len(set(selected_ids)):
             raise ValueError("one Actor occupies multiple role lists in one Keyframe")
     return {
-        "schema_version": "step7h-actor-role-selection-summary-v02",
         "keyframe_count": len(anchors), "role_row_count": len(rows),
         "selected_actor_counts": dict(counts), "truncated_anchor_counts": dict(truncations),
         "selected_actor_role_assignment_count": assignments, "role_conflict_count": 0,

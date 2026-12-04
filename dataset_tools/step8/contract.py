@@ -1,7 +1,7 @@
 """Step 8 input contract and exact Anchor join.
 
 This module is intentionally the only Step 8 component that knows the
-upstream artifact layout. It validates frozen inputs before causality rules
+upstream artifact layout. It validates frozen inputs before context assembly
 are allowed to consume them.
 """
 
@@ -15,9 +15,6 @@ from typing import Any, Iterable, Mapping
 
 from project_paths import DATASET_OUTCOME_ROOT
 
-STRUCTURED_CAUSALITY_FORMAT_VERSION = "0.1-draft"
-GENERATOR_VERSION = "0.5.0"
-RULE_VERSION = "structured_relevance_rules_v0.6"
 
 # Source hashes are dataset-instance provenance, not source-code constants.
 # Step 5 contracts freeze Keyframe and Meta-action hashes. Navigation and

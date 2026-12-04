@@ -83,8 +83,6 @@ def print_scene_fact(row: Mapping[str, Any]) -> None:
     print("Anchor ID:", row["anchor_id"])
     print("Clip ID:", row["clip_id"])
     print("Anchor ns:", row["anchor_ns"])
-    print("Format version:", row["scene_fact_format_version"])
-    print("Rule version:", row["rule_version"])
     print()
     print(json.dumps(row, ensure_ascii=False, indent=2, sort_keys=False))
     print()

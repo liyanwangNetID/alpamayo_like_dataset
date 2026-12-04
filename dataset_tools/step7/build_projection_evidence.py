@@ -6,6 +6,7 @@ projection evidence only. No observability classification, distance threshold,
 or Actor-to-Actor occlusion estimate is applied.
 """
 from __future__ import annotations
+from artifact_contracts import strip_version_metadata
 import json
 import math
 import os
@@ -19,8 +20,8 @@ from step2.clip_reader import DrivingClipReader
 from project_paths import DATASET_RAW_ROOT, ANNOTATION_ROOT
 from step7.scene_facts import CAMERA_NAMES
 KEYFRAME_PATH = ANNOTATION_ROOT / 'keyframes.jsonl'
-OUTPUT_PATH = ANNOTATION_ROOT / 'step7e_projection_evidence_v01.jsonl'
-SUMMARY_PATH = ANNOTATION_ROOT / 'step7e_projection_evidence_v01.summary.json'
+OUTPUT_PATH = ANNOTATION_ROOT / 'projection_evidence.jsonl'
+SUMMARY_PATH = ANNOTATION_ROOT / 'projection_evidence_summary.json'
 SCHEMA_VERSION = 'step7e-projection-evidence-v01'
 
 def read_keyframes() -> list[dict[str, Any]]:
@@ -49,7 +50,7 @@ def evidence_record(*, keyframe: dict[str, Any], camera_name: str, actor: dict[s
         raise RuntimeError('Valid projection is missing a 2D bounding box')
     if projection.minimum_depth_m is None or projection.maximum_depth_m is None:
         raise RuntimeError('Valid projection is missing camera-depth evidence')
-    record = {'schema_version': SCHEMA_VERSION, 'anchor_id': str(keyframe['anchor_id']), 'clip_id': str(keyframe['clip_id']), 'anchor_ns': int(keyframe['anchor_ns']), 'camera_name': camera_name, 'track_id': str(actor['track_id']), 'label_class': str(actor['label_class']), 'is_static': bool(actor['is_static']), 'projection_valid': True, 'sampling_mode': 'adaptive', 'camera_sample_count': int(projection.camera_sample_count), 'projected_bbox': bbox_dict(projection.projected_bbox), 'clipped_bbox': bbox_dict(projection.clipped_bbox), 'projected_hull': point_list(projection.projected_hull), 'clipped_hull': point_list(projection.clipped_hull), 'projected_area_px': float(projection.projected_area_px), 'inside_image_area_px': float(projection.inside_image_area_px), 'inside_image_ratio': float(projection.inside_image_ratio), 'projected_hull_area_px': float(projection.projected_hull_area_px), 'inside_image_hull_area_px': float(projection.inside_image_hull_area_px), 'inside_image_hull_ratio': float(projection.inside_image_hull_ratio), 'projected_height_px': float(projection.projected_height_px), 'minimum_depth_m': float(projection.minimum_depth_m), 'maximum_depth_m': float(projection.maximum_depth_m), 'truncated': bool(projection.truncated)}
+    record = { 'anchor_id': str(keyframe['anchor_id']), 'clip_id': str(keyframe['clip_id']), 'anchor_ns': int(keyframe['anchor_ns']), 'camera_name': camera_name, 'track_id': str(actor['track_id']), 'label_class': str(actor['label_class']), 'is_static': bool(actor['is_static']), 'projection_valid': True, 'sampling_mode': 'adaptive', 'camera_sample_count': int(projection.camera_sample_count), 'projected_bbox': bbox_dict(projection.projected_bbox), 'clipped_bbox': bbox_dict(projection.clipped_bbox), 'projected_hull': point_list(projection.projected_hull), 'clipped_hull': point_list(projection.clipped_hull), 'projected_area_px': float(projection.projected_area_px), 'inside_image_area_px': float(projection.inside_image_area_px), 'inside_image_ratio': float(projection.inside_image_ratio), 'projected_hull_area_px': float(projection.projected_hull_area_px), 'inside_image_hull_area_px': float(projection.inside_image_hull_area_px), 'inside_image_hull_ratio': float(projection.inside_image_hull_ratio), 'projected_height_px': float(projection.projected_height_px), 'minimum_depth_m': float(projection.minimum_depth_m), 'maximum_depth_m': float(projection.maximum_depth_m), 'truncated': bool(projection.truncated)}
     numeric_fields = ('projected_area_px', 'inside_image_area_px', 'inside_image_ratio', 'projected_hull_area_px', 'inside_image_hull_area_px', 'inside_image_hull_ratio', 'projected_height_px', 'minimum_depth_m', 'maximum_depth_m')
     if not all((math.isfinite(record[field]) for field in numeric_fields)):
         raise RuntimeError('Evidence record contains a non-finite number')
@@ -122,7 +123,7 @@ def main() -> int:
                         if unique_key in seen_keys:
                             duplicate_keys.append(unique_key)
                         seen_keys.add(unique_key)
-                        output.write(json.dumps(record, ensure_ascii=False, separators=(',', ':')) + '\n')
+                        output.write(json.dumps(strip_version_metadata(record), ensure_ascii=False, separators=(',', ':')) + '\n')
                         valid_count += 1
                         rows_by_camera[camera_name] += 1
                         rows_by_class[str(actor['label_class'])] += 1
@@ -151,8 +152,8 @@ def main() -> int:
         temporary_path.unlink(missing_ok=True)
         raise RuntimeError('An invalid projection has no failure reason')
     os.replace(temporary_path, OUTPUT_PATH)
-    summary = {'schema_version': SCHEMA_VERSION, 'description': 'Valid Step 7D geometric projection evidence only. No observability classification or Actor-to-Actor occlusion.', 'source': {'keyframes_path': str(KEYFRAME_PATH), 'keyframe_count': len(keyframes), 'actor_count': actor_count, 'actor_camera_pair_count': pair_count}, 'output_path': str(OUTPUT_PATH), 'valid_evidence_row_count': valid_count, 'invalid_projection_count': sum(invalid_reasons.values()), 'invalid_projection_reasons': dict(sorted(invalid_reasons.items())), 'truncated_valid_row_count': truncated_count, 'rows_by_camera': dict(sorted(rows_by_camera.items())), 'rows_by_actor_class': dict(sorted(rows_by_class.items())), 'rows_by_camera_and_actor_class': dict(sorted(rows_by_camera_class.items())), 'projection_policy': {'sampling': 'adaptive', 'maximum_chord_error_px': 1.0, 'maximum_adaptive_depth': 14, 'near_plane_m': 0.001}, 'processing_failure_count': 0, 'duplicate_key_count': 0, 'elapsed_seconds': time.monotonic() - started}
-    SUMMARY_PATH.write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
+    summary = { 'description': 'Valid Step 7D geometric projection evidence only. No observability classification or Actor-to-Actor occlusion.', 'source': {'keyframes_path': str(KEYFRAME_PATH), 'keyframe_count': len(keyframes), 'actor_count': actor_count, 'actor_camera_pair_count': pair_count}, 'output_path': str(OUTPUT_PATH), 'valid_evidence_row_count': valid_count, 'invalid_projection_count': sum(invalid_reasons.values()), 'invalid_projection_reasons': dict(sorted(invalid_reasons.items())), 'truncated_valid_row_count': truncated_count, 'rows_by_camera': dict(sorted(rows_by_camera.items())), 'rows_by_actor_class': dict(sorted(rows_by_class.items())), 'rows_by_camera_and_actor_class': dict(sorted(rows_by_camera_class.items())), 'projection_policy': {'sampling': 'adaptive', 'maximum_chord_error_px': 1.0, 'maximum_adaptive_depth': 14, 'near_plane_m': 0.001}, 'processing_failure_count': 0, 'duplicate_key_count': 0, 'elapsed_seconds': time.monotonic() - started}
+    SUMMARY_PATH.write_text(json.dumps(strip_version_metadata(summary), ensure_ascii=False, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     print()
     print('Keyframes:', len(keyframes))
     print('Actors:', actor_count)

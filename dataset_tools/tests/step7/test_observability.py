@@ -6,7 +6,7 @@ from step7.observability import FAILURE_BELOW_MINIMUM_INSIDE_IMAGE_HULL_RATIO, F
 from dataclasses import replace
 from step7.projection import ActorCameraProjection
 from step7.observability import aggregate_actor_observability
-from step7.scene_facts import CAMERA_NAMES, OBSERVABILITY_FORMAT_VERSION
+from step7.scene_facts import CAMERA_NAMES
 from types import SimpleNamespace
 from step7.scene_facts import CAMERA_NAMES
 from step7.observability import FROZEN_DYNAMIC_OCCLUSION_POLICY, MINIMUM_VISIBLE_FRACTION, MINIMUM_WINNING_CELL_COUNT, POLICY_NAME, evaluate_frozen_dynamic_occlusion_policy
@@ -107,7 +107,6 @@ def test_valid_but_small_projections_produce_not_visible():
 def test_to_dict_uses_json_ready_lists_and_version():
     result = aggregate_actor_observability(aggregate_all_projections())
     value = result.to_dict()
-    assert value['observability_format_version'] == OBSERVABILITY_FORMAT_VERSION
     assert value['visible_in_cameras'] == list(CAMERA_NAMES)
     assert isinstance(value['camera_observability'], list)
     assert len(value['camera_observability']) == 4

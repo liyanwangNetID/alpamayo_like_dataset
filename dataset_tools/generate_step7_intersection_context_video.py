@@ -28,12 +28,12 @@ def discover(root,kind):
     for p in root.rglob('*.jsonl'):
         r=first(p);n=p.name.lower()
         if kind=='key':ok='anchor_id'in r and 'anchor_ns'in r and 'clip_id'in r and ('keyframe'in n or 'events'in r)
-        elif kind=='scene':ok='scene_fact_format_version'in r and 'road_context'in r
-        elif kind=='ego_road':ok='anchor_id'in r and 'track_id' not in r and ('nearest_wait_line_distance_m'in r or 'intersection_evidence'in r or 'has_intersection_evidence'in r)
+        elif kind=='scene':ok=p.name == 'scene_facts.jsonl' and 'road_context' in r
+        elif kind=='ego_road':ok=p.name == 'ego_road_features.jsonl' and 'anchor_id' in r and 'track_id' not in r
         else:ok=False
         if ok:found.append((max((vkey(r.get(k)) for k in ('scene_fact_format_version','keyframe_format_version','generator_version','schema_version') if r.get(k)),default=(0,)),str(p),p))
     if not found:raise SystemExit(f'{kind} product not found under {root}')
-    return max(found)[-1]
+    return sorted(found, key=lambda item: (Path(item[-1]).name not in {'scene_facts.jsonl','ego_road_features.jsonl','keyframes.jsonl'}, str(item[-1])))[0][-1]
 def clipid(v):return v if v.startswith('test_clip_') else f'test_clip_{int(v):03d}'
 def font(n,b=False):
     for p in [f"/usr/share/fonts/truetype/dejavu/DejaVuSans{'-Bold' if b else ''}.ttf",f"/usr/share/fonts/truetype/liberation2/LiberationSans{'-Bold' if b else '-Regular'}.ttf"]:
@@ -97,7 +97,7 @@ def render(g,cid,ki,kn,scene,road,lanes,wait,edges,track,anchor_ns,map_id):
     d.rectangle((PX,0,W,TY),fill=C['panel']);rc=scene.get('road_context',{});kind=rc.get('type');prox=rc.get('intersection_proximity');wait_dist=number(road,'nearest_wait_line_distance_m','wait_line_distance_m')
     evidence=road.get('intersection_evidence') or rc.get('intersection_evidence') or [];ev_count=len(evidence) if isinstance(evidence,list) else int(bool(evidence))
     d.text((PX+25,20),'STEP 7 · INTERSECTION CONTEXT',font=font(20,True),fill=C['muted']);d.text((PX+25,52),f'{cid}  ·  KEYFRAME {ki}/{kn}',font=font(24,True),fill=C['text'])
-    d.rounded_rectangle((PX+25,94,W-25,174),radius=10,fill='#172554');d.text((PX+42,108),f'ROAD  {pretty(kind)}',font=font(21,True),fill='white');d.text((PX+42,142),f'Proximity: {pretty(prox)}   Quality: {pretty(rc.get("quality_status") or scene.get("quality",{}).get("status"))}',font=font(13),fill='#cbd5e1')
+    d.rounded_rectangle((PX+25,94,W-25,174),radius=10,fill='#172554');d.text((PX+42,108),f'ROAD  {pretty(kind)}',font=font(21,True),fill='white');d.text((PX+42,142),f'Proximity: {pretty(prox)}   Quality: {pretty(rc.get("quality_status") or scene.get("quality",{}).get("status"))}',font=font(13),fill='#cbd5e1');curve=rc.get('road_curvature',{});d.text((PX+310,108),f"CURVATURE {pretty(curve.get('type'))}",font=font(15,True),fill=C['cyan'])
     bx0,by0,bx1,by1=PX+25,195,W-25,665;d.rounded_rectangle((bx0,by0,bx1,by1),radius=12,fill='#08111f',outline=C['line'],width=2);d.text((bx0+12,by0+10),'REAL VECTOR MAP · ANCHOR EGO FRAME',font=font(14,True),fill=C['text'])
     allp=[p for lane in lanes for p in lane['center'] if -25<=p[0]<=100 and -50<=p[1]<=50]+[p for w in wait for p in w['poly']]+[(r['x'],r['y']) for r in track]
     if not allp:allp=[(-10,-25),(70,25)]
@@ -134,11 +134,11 @@ def main():
     if anchor_state is None:raise SystemExit('No Ego state at keyframe')
     vm,lanes,wait,edges=map_data(reader,anchor_state);track=ego_track(reader,groups,anchor_state)
     if not track:raise SystemExit('No Ego trajectory samples')
-    outdir=a.output_root.resolve()/cid/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step7_intersection_context_showcase_v01.mp4'
+    outdir=a.output_root.resolve()/cid/f'keyframe_{a.keyframe_index:03d}';outdir.mkdir(parents=True,exist_ok=True);out=outdir/'step7_intersection_context_showcase.mp4'
     with tempfile.TemporaryDirectory(dir=outdir) as td:
         td=Path(td);frames=[]
         for i,g in enumerate(groups):
             p=td/f'f_{i:06d}.jpg';render(g,cid,a.keyframe_index,len(keys),scene,road,lanes,wait,edges,track,key['anchor_ns'],str(vm.get('map_id',''))).save(p,quality=94,subsampling=0);frames.append(p)
         cf=td/'f.ffconcat';near=min(range(len(groups)),key=lambda i:abs(groups[i].target_ns-key['anchor_ns']));ffconcat(frames,[g.target_ns for g in groups],cf,near,a.anchor_hold_seconds);subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-y','-f','concat','-safe','0','-i',str(cf),'-vf',f'fps={a.output_fps}','-c:v','libx264','-crf','18','-pix_fmt','yuv420p','-movflags','+faststart',str(out)],check=True)
-    report={'tool_version':'step7_intersection_context_showcase_v01','clip_id':cid,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'scene_facts':scene,'ego_road_features':road,'map_id':vm.get('map_id'),'lane_count_rendered':len(lanes),'wait_line_count_rendered':len(wait),'resolved_files':{'keyframes':str(kp),'scene_facts':str(sp),'ego_road_features':str(ep)},'video':str(out)};(outdir/'step7_intersection_context_showcase_report_v01.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f'[OK] {cid} keyframe {a.keyframe_index}/{len(keys)} -> {out}')
+    report={'clip_id':cid,'keyframe_index':a.keyframe_index,'anchor_id':key['anchor_id'],'scene_facts':scene,'ego_road_features':road,'map_id':vm.get('map_id'),'lane_count_rendered':len(lanes),'wait_line_count_rendered':len(wait),'resolved_files':{'keyframes':str(kp),'scene_facts':str(sp),'ego_road_features':str(ep)},'video':str(out)};(outdir/'step7_intersection_context_showcase_report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False)+'\n');print(f'[OK] {cid} keyframe {a.keyframe_index}/{len(keys)} -> {out}')
 if __name__=='__main__':raise SystemExit(main())

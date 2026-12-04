@@ -25,7 +25,7 @@ def test_select_stages_rejects_reverse_range():
 
 
 def test_force_is_only_propagated_where_supported():
-    step8 = next(stage for stage in target.STAGES if stage.name == "structured_coc")
+    step8 = next(stage for stage in target.STAGES if stage.name == "structured_context")
     step7 = next(stage for stage in target.STAGES if stage.name == "scene_facts")
     step9 = next(stage for stage in target.STAGES if stage.name == "reasoning")
     assert target.command_for(step8, True)[-1] == "--force"
@@ -38,7 +38,7 @@ def test_dry_run_never_starts_subprocess(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(target.subprocess, "run", lambda *a, **k: pytest.fail("subprocess must not run"))
     assert target.main(("--from-step", "8", "--to-step", "9", "--dry-run")) == 0
     output = capsys.readouterr().out
-    assert "structured_coc" in output
+    assert "structured_context" in output
     assert "reasoning_audit" in output
 
 

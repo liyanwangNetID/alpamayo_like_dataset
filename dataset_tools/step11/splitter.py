@@ -22,7 +22,7 @@ def sample_features(row: Mapping[str, Any]) -> tuple[str, ...]:
         f"meta_quality={row['quality']['meta_action']}",
         f"navigation={row['model_input']['navigation']['navigation']['action']}",
         f"road={row['supervision']['scene_facts']['road_context']['type']}",
-        f"coc_quality={row['quality']['structured_causality']}",
+        f"coc_quality={row['quality']['structured_context']}",
     ]
     values.extend(f"selection={source}" for source in selection_sources)
     return tuple(values)

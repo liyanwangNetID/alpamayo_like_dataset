@@ -27,7 +27,7 @@ def matches(row, args, split):
     if args.longitudinal_action and decision["longitudinal"] != args.longitudinal_action: return False
     if args.navigation_action and row["model_input"]["navigation"]["navigation"]["action"] != args.navigation_action: return False
     if args.road_context and row["supervision"]["scene_facts"]["road_context"]["type"] != args.road_context: return False
-    if args.coc_quality and row["quality"]["structured_causality"] != args.coc_quality: return False
+    if args.coc_quality and row["quality"]["structured_context"] != args.coc_quality: return False
     return True
 
 
@@ -57,14 +57,14 @@ def overview(row, output: Path):
     nav = row["model_input"]["navigation"]["navigation"]
     action = row["supervision"]["driving_decision"]["joint_action"]
     scene = row["supervision"]["scene_facts"]
-    coc = row["supervision"]["structured_causality"]
+    coc = row["supervision"]["structured_context"]
     lines = [
         f"Anchor: {row['anchor_id']}   Clip: {row['clip_id']}",
         f"Navigation: {nav['action']} | {nav.get('text')}",
         f"Decision: lateral={action['lateral']}  longitudinal={action['longitudinal']}",
         f"Road context: {scene['road_context']['type']} | Scene quality: {scene['quality']['status']} | CoC quality: {coc['quality']['status']}",
     ]
-    for link in coc["structured_coc"]["links"][:4]:
+    for link in coc["structured_context"]["links"][:4]:
         lines.append(f"CoC: {link['source_node_id']} --{link['relation']}/{link['confidence']}--> {link['target_node_id']}")
     y = grid.shape[0] + 40
     for line in lines:
@@ -97,7 +97,7 @@ def main() -> int:
     print_section("NAVIGATION INPUT", selected["model_input"]["navigation"])
     print_section("DRIVING DECISION TARGET", selected["supervision"]["driving_decision"])
     print_section("SCENE FACTS", selected["supervision"]["scene_facts"])
-    print_section("STRUCTURED COC", selected["supervision"]["structured_causality"])
+    print_section("STRUCTURED CONTEXT", selected["supervision"]["structured_context"])
     print_section("OPTIONAL REASONING - NON-AUTHORITATIVE, DEFAULT TRAINING EXCLUDED", selected["optional_auxiliary"]["reasoning"])
     print_section("QUALITY AND PROVENANCE", {"quality": selected["quality"], "provenance": selected["provenance"]})
     overview(selected, overview_path)
@@ -107,7 +107,7 @@ def main() -> int:
     bundle = {"anchor_id": selected["anchor_id"], "split": split, "sample": selected, "generated_outputs": {"video": str(video_path) if not args.no_video else None, "overview_image": str(overview_path)}, "review_selection": {"seed": args.seed, "filters": {key: value for key, value in vars(args).items() if value not in (None, False)}}}
     bundle_path.write_text(json.dumps(bundle, ensure_ascii=False, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     if not decision_path.exists() or args.force:
-        decision = {"anchor_id": selected["anchor_id"], "review_status": "pending", "visual_alignment": None, "navigation_consistency": None, "action_consistency": None, "scene_fact_consistency": None, "structured_coc_consistency": None, "reasoning_consistency": None, "issues": [], "reviewer_notes": ""}
+        decision = {"anchor_id": selected["anchor_id"], "review_status": "pending", "visual_alignment": None, "navigation_consistency": None, "action_consistency": None, "scene_fact_consistency": None, "structured_context_consistency": None, "reasoning_consistency": None, "issues": [], "reviewer_notes": ""}
         decision_path.write_text(json.dumps(decision, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print_section("GENERATED REVIEW ARTIFACTS", {"overview": str(overview_path), "video": str(video_path) if not args.no_video else None, "bundle": str(bundle_path), "review_decision": str(decision_path)})
     print("PASS: Step 12 visual human-review bundle generated.")

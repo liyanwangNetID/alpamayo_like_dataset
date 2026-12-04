@@ -119,11 +119,11 @@ def sample_manifest_schema() -> dict[str, Any]:
             },
             "supervision": {
                 "type": "object", "additionalProperties": False,
-                "required": ["driving_decision", "scene_facts", "structured_causality"],
+                "required": ["driving_decision", "scene_facts", "structured_context"],
                 "properties": {
                     "driving_decision": {"type": "object"},
                     "scene_facts": {"type": "object"},
-                    "structured_causality": {"type": "object"},
+                    "structured_context": {"type": "object"},
                 },
             },
             "optional_auxiliary": {
@@ -157,13 +157,13 @@ def sample_manifest_schema() -> dict[str, Any]:
             },
             "quality": {
                 "type": "object", "additionalProperties": False,
-                "required": ["meta_action", "navigation", "scene_facts", "structured_causality", "reasoning"],
-                "properties": {key: quality for key in ("meta_action", "navigation", "scene_facts", "structured_causality", "reasoning")},
+                "required": ["meta_action", "navigation", "scene_facts", "structured_context", "reasoning"],
+                "properties": {key: quality for key in ("meta_action", "navigation", "scene_facts", "structured_context", "reasoning")},
             },
             "provenance": {
                 "type": "object", "additionalProperties": False,
-                "required": ["candidate_anchor_record_sha256", "keyframe_record_sha256", "meta_action_record_sha256", "navigation_record_sha256", "scene_fact_record_sha256", "structured_causality_record_sha256", "reasoning_record_sha256"],
-                "properties": {key: {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"} for key in ("candidate_anchor_record_sha256", "keyframe_record_sha256", "meta_action_record_sha256", "navigation_record_sha256", "scene_fact_record_sha256", "structured_causality_record_sha256", "reasoning_record_sha256")},
+                "required": ["candidate_anchor_record_sha256", "keyframe_record_sha256", "meta_action_record_sha256", "navigation_record_sha256", "scene_fact_record_sha256", "structured_context_record_sha256", "reasoning_record_sha256"],
+                "properties": {key: {"type": ["string", "null"], "pattern": "^[0-9a-f]{64}$"} for key in ("candidate_anchor_record_sha256", "keyframe_record_sha256", "meta_action_record_sha256", "navigation_record_sha256", "scene_fact_record_sha256", "structured_context_record_sha256", "reasoning_record_sha256")},
             },
         },
     }
